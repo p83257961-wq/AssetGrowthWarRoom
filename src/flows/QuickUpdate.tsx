@@ -139,7 +139,7 @@ export default function QuickUpdate({ onClose }: { onClose: () => void }) {
   return (
     <Sheet
       title="更新市值"
-      desc="只填有變的就好。可以直接打算式：26406-6460、+30000、36.3萬"
+      desc="只填有變的就好。可以直接打算式：20000-3500、+30000、12.5萬"
       size="full"
       onClose={close}
       head={
@@ -171,7 +171,7 @@ export default function QuickUpdate({ onClose }: { onClose: () => void }) {
             className="in"
             rows={4}
             autoFocus
-            placeholder={'VTI 37,060\n0050 1381749\n安聯 16.2萬'}
+            placeholder={'國泰台幣 25,000\n安聯 10.5萬\n定存 600000'}
             value={paste}
             onChange={(e) => {
               setPaste(e.target.value);
