@@ -1,114 +1,34 @@
-import React, { useState, useEffect } from "react";
-import ReactDOM from "react-dom/client";
-import App from "./App";
+import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import Gate from './gate';
+import './styles.css';
 
-const PASSWORD = "1995840515";
-const AUTH_KEY = "agwr_authed";
-
-function PasswordGate(props) {
-  const [authed, setAuthed] = useState(false);
-  const [input, setInput] = useState("");
-  const [error, setError] = useState("");
-
-  useEffect(function () {
-    try {
-      if (sessionStorage.getItem(AUTH_KEY) === "1") {
-        setAuthed(true);
-      }
-    } catch (e) {}
-  }, []);
-
-  const handleSubmit = function (e) {
-    e.preventDefault();
-    if (input === PASSWORD) {
-      try {
-        sessionStorage.setItem(AUTH_KEY, "1");
-      } catch (e) {}
-      setAuthed(true);
-      setError("");
-    } else {
-      setError("密碼錯誤，請重試");
-    }
-  };
-
-  if (authed) return React.createElement(React.Fragment, null, props.children);
-
-  return React.createElement(
-    "div",
-    {
-      style: {
-        position: "fixed",
-        inset: 0,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        background: "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)",
-        fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-        zIndex: 999999
-      }
-    },
-    React.createElement(
-      "form",
-      {
-        onSubmit: handleSubmit,
-        style: {
-          background: "#fff",
-          padding: "40px",
-          borderRadius: "12px",
-          boxShadow: "0 20px 60px rgba(0,0,0,0.3)",
-          width: "360px",
-          maxWidth: "90vw"
-        }
-      },
-      React.createElement("h2", { style: { margin: "0 0 8px", color: "#0f172a", fontSize: "22px" } }, "請輸入密碼"),
-      React.createElement("p", { style: { margin: "0 0 20px", color: "#64748b", fontSize: "14px" } }, "此頁面受密碼保護"),
-      React.createElement("input", {
-        type: "password",
-        value: input,
-        onChange: function (e) { setInput(e.target.value); },
-        placeholder: "密碼",
-        autoFocus: true,
-        style: {
-          width: "100%",
-          padding: "12px 14px",
-          fontSize: "15px",
-          border: "1px solid #cbd5e1",
-          borderRadius: "8px",
-          outline: "none",
-          boxSizing: "border-box",
-          marginBottom: "12px"
-        }
-      }),
-      error && React.createElement("div", { style: { color: "#dc2626", fontSize: "13px", marginBottom: "12px" } }, error),
-      React.createElement(
-        "button",
-        {
-          type: "submit",
-          style: {
-            width: "100%",
-            padding: "12px",
-            fontSize: "15px",
-            fontWeight: 600,
-            color: "#fff",
-            background: "#0f172a",
-            border: "none",
-            borderRadius: "8px",
-            cursor: "pointer"
-          }
-        },
-        "進入"
-      )
-    )
-  );
+/** 畫面出錯時不要整頁空白；資料都在本機和雲端，重新整理就好 */
+class Guard extends Component<{ children: ReactNode }, { err: Error | null }> {
+  state = { err: null as Error | null };
+  static getDerivedStateFromError(err: Error) {
+    return { err };
+  }
+  componentDidCatch(e: Error, i: ErrorInfo) {
+    console.error(e, i.componentStack);
+  }
+  render() {
+    if (!this.state.err) return this.props.children;
+    const stale = /dynamically imported module|Loading chunk|Importing a module/i.test(this.state.err.message);
+    return (
+      <main className="empty">
+        <h1>{stale ? '網站剛更新過' : '畫面出了問題'}</h1>
+        <p className="note">{stale ? '重新整理就會載入新版。' : `你的資料沒有受影響。如果重新整理後還是這樣，請記下這行字：${this.state.err.message}`}</p>
+        <div className="acts">
+          <button className="btn primary" onClick={() => location.reload()}>重新整理</button>
+        </div>
+      </main>
+    );
+  }
 }
 
-const rootElement = document.getElementById("root");
-const root = ReactDOM.createRoot(rootElement);
-
-root.render(
-  React.createElement(
-    React.StrictMode,
-    null,
-    React.createElement(PasswordGate, null, React.createElement(App, null))
-  )
+createRoot(document.getElementById('root') as HTMLElement).render(
+  <Guard>
+    <Gate />
+  </Guard>
 );
