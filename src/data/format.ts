@@ -9,7 +9,7 @@ export const uid = () => `${Date.now().toString(36)}_${Math.random().toString(36
 
 const signOf = (v: number) => (v > 0 ? '+' : v < 0 ? MINUS : '');
 
-/** 688.9 萬／1.23 億；一萬以下直接寫數字 */
+/** 123.4 萬／1.23 億；一萬以下直接寫數字 */
 export function wanParts(v: number): { n: string; unit: string } {
   const a = Math.abs(v);
   const s = v < 0 ? MINUS : '';
@@ -85,8 +85,8 @@ export function ago(ts: number, now = Date.now()): string {
 }
 
 /**
- * 解析使用者輸入的金額。支援千分位、全形數字、「36.3萬」「1.2億」、
- * 簡單加減（26406-6460），以及開頭帶 + 或 − 時在原本的數字上增減。
+ * 解析使用者輸入的金額。支援千分位、全形數字、「12.5萬」「1.2億」、
+ * 簡單加減（20000-3500），以及開頭帶 + 或 − 時在原本的數字上增減。
  * 看不懂就回傳 null，不猜。
  */
 export function parseAmount(raw: string, base = 0): number | null {
