@@ -231,7 +231,7 @@ export function Field(p: { label: ReactNode; hint?: ReactNode; bad?: boolean; ch
   );
 }
 
-/** 金額欄位。可以打 36.3萬、26406-6460、+30000；下方即時顯示換算結果 */
+/** 金額欄位。可以打 12.5萬、20000-3500、+30000；下方即時顯示換算結果 */
 export function AmountField({ label, value, onChange, unit = 'NT$', base = 0, hint, note, big, first, optional, min = 0, echo, parse, ...rest }: {
   label: ReactNode; value: string; onChange: (raw: string, n: number | null) => void; unit?: string; base?: number; hint?: ReactNode; big?: boolean; first?: boolean; optional?: boolean; min?: number;
   /** 有輸入時也一直顯示的說明 */
