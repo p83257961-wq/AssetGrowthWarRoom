@@ -8,6 +8,9 @@ export const defaultCurrency = (category: string): Currency =>
 
 export const DEFAULT_REF: RefData = { usdToTwd: 32, lastMonthValue: 0, startYearValue: 0 };
 
+/** 很早以前的版本留下、現在兩個網站都沒在用的欄位。數字不可信（股數多半是 1），讀進來就丟掉 */
+const STALE = ['ticker', 'shares', 'qty', 'px', 'pxPrev', 'pxDay', 'dca'];
+
 const optional = (v: unknown) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
 
 export function normalizeAssets(list: unknown): Asset[] {
@@ -40,19 +43,20 @@ export function normalizeAssets(list: unknown): Asset[] {
       if (raw[k]) a[k] = true;
       else delete a[k];
     }
-    for (const k of ['shares', 'px', 'pxPrev'] as const) {
+    for (const k of STALE) delete (a as unknown as Record<string, unknown>)[k];
+    for (const k of ['liveQty', 'livePx', 'livePrev'] as const) {
       const v = optional(raw[k]);
       if (v && v > 0) a[k] = v;
       else delete a[k];
     }
-    const ticker = String(raw.ticker ?? '').trim().toUpperCase();
-    if (ticker) a.ticker = ticker;
-    else delete a.ticker;
-    if (/^\d{4}-\d\d-\d\d$/.test(String(raw.pxDay ?? ''))) a.pxDay = String(raw.pxDay);
-    else delete a.pxDay;
-    const d = raw.dca;
-    if (d && num(d.amount) > 0 && num(d.day) >= 1 && num(d.day) <= 31 && /^\d{4}-\d\d$/.test(String(d.last ?? ''))) a.dca = { day: Math.round(num(d.day)), amount: num(d.amount), last: String(d.last) };
-    else delete a.dca;
+    const code = String(raw.liveCode ?? '').trim().toUpperCase();
+    if (code) a.liveCode = code;
+    else delete a.liveCode;
+    if (/^\d{4}-\d\d-\d\d$/.test(String(raw.liveDay ?? ''))) a.liveDay = String(raw.liveDay);
+    else delete a.liveDay;
+    const d = raw.liveDca;
+    if (d && num(d.amount) > 0 && num(d.day) >= 1 && num(d.day) <= 31 && /^\d{4}-\d\d$/.test(String(d.last ?? ''))) a.liveDca = { day: Math.round(num(d.day)), amount: num(d.amount), last: String(d.last) };
+    else delete a.liveDca;
     out.push(a);
   }
   return out;

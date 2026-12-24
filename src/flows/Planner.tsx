@@ -14,12 +14,12 @@ const QUICK = [100000, 300000, 500000, 1000000];
 const locked = (a: Asset) => !!a.hold;
 /** 換算成要下單的股數，大概值 */
 const lots = (a: Asset, amount: number) => {
-  if (!isAuto(a) || !a.px) return '';
-  const n = amount / a.px;
+  if (!isAuto(a) || !a.livePx) return '';
+  const n = amount / a.livePx;
   return `約 ${n >= 10 || a.currency === 'TWD' ? Math.round(n).toLocaleString('en-US') : Number(n.toFixed(n >= 1 ? 1 : 4))} ${unitOf(a)}`;
 };
 /** 成交後的市值；自動更新的那幾檔，股數也要照比例改，明天抓新股價才會對 */
-const traded = (x: Asset, value: number): Asset => ({ ...x, value, ...(isAuto(x) && x.value > 0 ? { shares: Math.round((x.shares as number) * (value / x.value) * 1e6) / 1e6 } : {}) });
+const traded = (x: Asset, value: number): Asset => ({ ...x, value, ...(isAuto(x) && x.value > 0 ? { liveQty: Math.round((x.liveQty as number) * (value / x.value) * 1e6) / 1e6 } : {}) });
 
 export function PlanPanel({ initial = 'withdraw', onDone }: { initial?: PlanMode; onDone?: () => void }) {
   const { a, m, setA, setG, open } = useApp();
@@ -78,7 +78,7 @@ export function PlanPanel({ initial = 'withdraw', onDone }: { initial?: PlanMode
     if (flow) setG((s) => ({ flows: [{ id: fid, date: today(), amount: Math.round(flow), note: '調倉試算' }, ...s.flows] }));
     toast('持倉已更新', () => {
       const old = new Map(before.map((x) => [x.id, x]));
-      setA((s) => ({ assets: s.assets.map((x) => { const o = ids.has(x.id) ? old.get(x.id) : undefined; return o ? { ...x, value: o.value, ...(o.shares ? { shares: o.shares } : {}) } : x; }) }));
+      setA((s) => ({ assets: s.assets.map((x) => { const o = ids.has(x.id) ? old.get(x.id) : undefined; return o ? { ...x, value: o.value, ...(o.liveQty ? { liveQty: o.liveQty } : {}) } : x; }) }));
       if (flow) setG((s) => ({ flows: s.flows.filter((f) => f.id !== fid) }));
     });
     setRaw('');

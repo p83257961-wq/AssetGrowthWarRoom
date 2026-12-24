@@ -45,7 +45,7 @@ const REC = ['month', 'totalAssets', 'cashAssets', 'otherAssets', 'netIn', 'netO
 
 export const recordsCsv = (r: RecordRow[]) => [REC.join(','), ...r.map((x) => REC.map((k) => q(x[k])).join(','))].join('\n');
 export const holdingsCsv = (list: Asset[], fx: number) =>
-  ['類別,項目,輸入幣別,輸入市值,換算台幣,目標占比,代號,股數', ...list.map((a) => [q(a.category), q(a.name), a.currency, a.value, Math.round(toTwd(a, fx)), `${a.targetPercent}%`, a.ticker ? q(a.ticker) : '', a.shares ?? ''].join(','))].join('\n');
+  ['類別,項目,輸入幣別,輸入市值,換算台幣,目標占比,代號,股數', ...list.map((a) => [q(a.category), q(a.name), a.currency, a.value, Math.round(toTwd(a, fx)), `${a.targetPercent}%`, a.liveCode ? q(a.liveCode) : '', a.liveQty ?? ''].join(','))].join('\n');
 export const downloadCsv = (name: string, body: string) => download(`${name}${tag()}.csv`, '\uFEFF' + body, 'text/csv;charset=utf-8');
 
 export function parseCsv(text: string): string[][] {
@@ -107,7 +107,7 @@ export function readCsv(text: string): { kind: 'records'; rows: RecordRow[] } | 
           currency: (c[at('輸入幣別')] ?? '').trim().toUpperCase() === 'USD' ? 'USD' : 'TWD',
           value: n(c[at('輸入市值')]),
           targetPercent: n(c[at('目標占比')]),
-          ...(at('代號') >= 0 && at('股數') >= 0 ? { ticker: (c[at('代號')] ?? '').trim(), shares: n(c[at('股數')]) } : {}),
+          ...(at('代號') >= 0 && at('股數') >= 0 ? { liveCode: (c[at('代號')] ?? '').trim(), liveQty: n(c[at('股數')]) } : {}),
         }))
     );
     return rows.length ? { kind: 'holdings', rows } : null;

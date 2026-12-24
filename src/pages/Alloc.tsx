@@ -66,7 +66,7 @@ export default function Alloc() {
     const flags = (x.hold || x.sellLimit !== undefined || x.noBuy) && <Lock size={13} aria-label="有調倉限制" />;
     const ruler = !em && <Ruler pct={r.pct} target={x.targetPercent} cap={x.cap} max={max} category={x.category} label={`目前 ${pct(r.pct)}，目標 ${pct(x.targetPercent, 0)}${x.cap !== undefined ? `，上限 ${pct(x.cap, 0)}` : ''}`} />;
     const auto = isAuto(x);
-    const move = auto && x.px && x.pxPrev ? (x.px / x.pxPrev - 1) * 100 : null;
+    const move = auto && x.livePx && x.livePrev ? (x.livePx / x.livePrev - 1) * 100 : null;
     const moved = move !== null && <small className={cx('nb', Math.abs(move) < 0.05 ? 'mut' : move > 0 ? 'up' : 'down')}>{pctSigned(move)}</small>;
     if (mobile)
       return (
@@ -88,7 +88,7 @@ export default function Alloc() {
     return (
       <div className="row item" key={x.id}>
         <span className="nm">
-          <button onClick={() => open({ k: 'asset', id: x.id })} title={auto ? `${mask(sharesText(x.shares as number))} ${unitOf(x)} × ${priceText(x.px ?? 0)}` : '編輯'}>{x.name || '未命名'}</button>
+          <button onClick={() => open({ k: 'asset', id: x.id })} title={auto ? `${mask(sharesText(x.liveQty as number))} ${unitOf(x)} × ${priceText(x.livePx ?? 0)}` : '編輯'}>{x.name || '未命名'}</button>
           {moved}
           {flags}
         </span>
@@ -96,7 +96,7 @@ export default function Alloc() {
           <span className="r mut">•••••</span>
         ) : auto ? (
           // 市值是算出來的，點下去改股數
-          <button className="calc" onClick={() => open({ k: 'asset', id: x.id })} aria-label={`${x.name} 市值，自動更新`} title={`${sharesText(x.shares as number)} ${unitOf(x)} × ${priceText(x.px ?? 0)}（${x.pxDay ? dayText(x.pxDay) : ''} 收盤）`}>
+          <button className="calc" onClick={() => open({ k: 'asset', id: x.id })} aria-label={`${x.name} 市值，自動更新`} title={`${sharesText(x.liveQty as number)} ${unitOf(x)} × ${priceText(x.livePx ?? 0)}（${x.liveDay ? dayText(x.liveDay) : ''} 收盤）`}>
             <span>{x.currency === 'USD' ? 'US$' : ''}</span>
             {x.value.toLocaleString('en-US', { maximumFractionDigits: x.value < 1000 ? 2 : 0 })}
           </button>

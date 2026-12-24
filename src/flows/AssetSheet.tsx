@@ -33,34 +33,34 @@ export default function AssetSheet({ id, category, onClose }: { id?: string; cat
   const [removing, setRemoving] = useState(false);
   const [tried, setTried] = useState(false);
   const [auto, setAuto] = useState(!!old && isAuto(old));
-  const [code, setCode] = useState(old?.ticker && old.ticker !== guessTicker(old) ? old.ticker : '');
-  const [shares, setShares] = useState(old && isAuto(old) ? String(old.shares) : '');
+  const [code, setCode] = useState(old?.liveCode && old.liveCode !== guessTicker(old) ? old.liveCode : '');
+  const [shares, setShares] = useState(old && isAuto(old) ? String(old.liveQty) : '');
   const [quote, setQuote] = useState<Quote | null | 'load' | 'err'>('load');
   const [funds, setFunds] = useState<Fund[] | 'load' | 'err'>('load');
   const [kw, setKw] = useState('');
-  const [dca, setDca] = useState(!!old?.dca);
-  const [dcaDay, setDcaDay] = useState(String(old?.dca?.day ?? 6));
-  const [dcaRaw, setDcaRaw] = useState(old?.dca ? String(old.dca.amount) : '');
+  const [dca, setDca] = useState(!!old?.liveDca);
+  const [dcaDay, setDcaDay] = useState(String(old?.liveDca?.day ?? 6));
+  const [dcaRaw, setDcaRaw] = useState(old?.liveDca ? String(old.liveDca.amount) : '');
 
   const finalCat = cat === NEW ? custom.trim() : cat;
   const safe = finalCat === EMERGENCY;
   /* 自動股價：代號留空就用名稱當代號 */
   const byName = guessTicker({ category: finalCat, currency: cur, name });
   const ticker = (code.trim() || byName).toUpperCase();
-  const market = marketOf({ category: finalCat, currency: cur, ticker });
+  const market = marketOf({ category: finalCat, currency: cur, liveCode: ticker });
   const fund = isFund({ category: finalCat }) || code.startsWith('F:');
   const fits = finalCat !== CASH && !safe && (market !== null || auto || fund || ['美股ETF', '美股', '台股', '虛擬貨幣'].includes(finalCat));
   const using = auto && fits;
   // 抓不到新的就先用上次的價格
-  const px = quote && typeof quote === 'object' ? quote : old?.px && old.pxDay && old.ticker === ticker ? { px: old.px, prev: old.pxPrev, day: old.pxDay } : null;
-  const count = shares.trim() === '' ? 0 : parseShares(shares, old?.shares ?? 0);
+  const px = quote && typeof quote === 'object' ? quote : old?.livePx && old.liveDay && old.liveCode === ticker ? { px: old.livePx, prev: old.livePrev, day: old.liveDay } : null;
+  const count = shares.trim() === '' ? 0 : parseShares(shares, old?.liveQty ?? 0);
   useEffect(() => {
     if (!using || !market || demo) return;
     let live = true;
     setQuote('load');
     const at = old && !isAuto(old) && a.refData.valuesAt ? seenAt(a.refData.valuesAt) : undefined;
     const id = setTimeout(() => {
-      void getQuotes([{ id: 'x', category: finalCat, currency: cur, ticker }], at).then((r) => {
+      void getQuotes([{ id: 'x', category: finalCat, currency: cur, liveCode: ticker }], at).then((r) => {
         const q = r.get('x') ?? null;
         if (!live) return;
         setQuote(q);
@@ -108,7 +108,7 @@ export default function AssetSheet({ id, category, onClose }: { id?: string; cat
   const num = (s: string) => (s.trim() === '' ? undefined : Number(s));
   const t = num(target), c = num(cap), l = limit.trim() === '' ? undefined : parseAmount(limit);
   const badPct = (x?: number) => x !== undefined && (!Number.isFinite(x) || x < 0 || x > 100);
-  const errors = [!name.trim() && '名稱', !finalCat && '類別', using ? (!market || !px) ? (fund ? '對應的基金' : '代號（要先抓得到股價）') : !(count && count > 0) && `${unitOf({ category: finalCat, currency: cur, ticker })}數` : (v === null || v < 0) && '市值', badPct(t) && '目標占比（0–100）', badPct(c) && '上限（0–100）', l === null && '最多可賣', dcaBad && '定期定額的日期和金額'].filter(Boolean);
+  const errors = [!name.trim() && '名稱', !finalCat && '類別', using ? (!market || !px) ? (fund ? '對應的基金' : '代號（要先抓得到股價）') : !(count && count > 0) && `${unitOf({ category: finalCat, currency: cur, liveCode: ticker })}數` : (v === null || v < 0) && '市值', badPct(t) && '目標占比（0–100）', badPct(c) && '上限（0–100）', l === null && '最多可賣', dcaBad && '定期定額的日期和金額'].filter(Boolean);
   const twdEcho = (n: number) => `約 ${wan(n * m.fx)}台幣`;
   const others = a.assets.filter((x) => x.id !== id && x.category !== EMERGENCY).reduce((s, x) => s + x.targetPercent, 0);
   const sum = others + (safe ? 0 : t && Number.isFinite(t) ? t : 0);
@@ -125,9 +125,9 @@ export default function AssetSheet({ id, category, onClose }: { id?: string; cat
     if (errors.length) return;
     const next: Asset = {
       ...stopAuto(old ?? ({} as Asset)), id: old?.id ?? uid(), category: finalCat, name: name.trim(), currency: cur, value: v as number, targetPercent: safe ? 0 : t ?? 0,
-      ...(using && px ? { ticker, shares: count as number, px: px.px, pxDay: px.day, ...(px.prev ? { pxPrev: px.prev } : {}) } : {}),
+      ...(using && px ? { liveCode: ticker, liveQty: count as number, livePx: px.px, liveDay: px.day, ...(px.prev ? { livePrev: px.prev } : {}) } : {}),
       // 改日期時不能往回推，已經記過的月份不會再記一次
-      ...(using && dca && dcaAmount ? { dca: { day: dcaN, amount: dcaAmount, last: [old?.dca?.last ?? '', old?.dca?.day === dcaN ? '' : dcaStart(dcaN, m.now)].sort().pop() as string } } : {}),
+      ...(using && dca && dcaAmount ? { liveDca: { day: dcaN, amount: dcaAmount, last: [old?.liveDca?.last ?? '', old?.liveDca?.day === dcaN ? '' : dcaStart(dcaN, m.now)].sort().pop() as string } } : {}),
     };
     delete next.cap;
     delete next.sellLimit;
@@ -243,11 +243,11 @@ export default function AssetSheet({ id, category, onClose }: { id?: string; cat
       >
         {using ? (
           <AmountField
-            label={`${unitOf({ category: finalCat, currency: cur, ticker })}數`}
+            label={`${unitOf({ category: finalCat, currency: cur, liveCode: ticker })}數`}
             value={shares}
             onChange={setShares}
-            unit={unitOf({ category: finalCat, currency: cur, ticker })}
-            base={old?.shares ?? 0}
+            unit={unitOf({ category: finalCat, currency: cur, liveCode: ticker })}
+            base={old?.liveQty ?? 0}
             min={1e-8}
             parse={parseShares}
             big

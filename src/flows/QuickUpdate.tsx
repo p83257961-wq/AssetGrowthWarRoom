@@ -47,9 +47,9 @@ export default function QuickUpdate({ onClose }: { onClose: () => void }) {
     const d = draft[x.id];
     if (d === undefined || d.trim() === '') return { n: x.value, bad: false, set: false };
     if (isAuto(x)) {
-      const k = parseShares(d, x.shares);
+      const k = parseShares(d, x.liveQty);
       if (k === null || k < 0) return { n: x.value, bad: true, set: false };
-      return { n: roundValue(k * (x.px ?? 0), x.currency), shares: k, bad: false, set: k !== x.shares };
+      return { n: roundValue(k * (x.livePx ?? 0), x.currency), shares: k, bad: false, set: k !== x.liveQty };
     }
     const n = parseAmount(d, x.value);
     return { n: n !== null && n >= 0 ? n : x.value, bad: n === null || n < 0, set: n !== null && n >= 0 && n !== x.value };
@@ -76,9 +76,9 @@ export default function QuickUpdate({ onClose }: { onClose: () => void }) {
       toast('市值都沒有變');
       return onClose();
     }
-    const pick = (x: Asset) => ({ value: x.value, ...(x.shares !== undefined ? { shares: x.shares } : {}) });
+    const pick = (x: Asset) => ({ value: x.value, ...(x.liveQty !== undefined ? { liveQty: x.liveQty } : {}) });
     const before = new Map(changed.map((x) => [x.id, pick(x)]));
-    const after = new Map(changed.map((x) => { const r = read(x); return [x.id, { value: r.n, ...(r.shares !== undefined ? { shares: r.shares } : {}) }]; }));
+    const after = new Map(changed.map((x) => { const r = read(x); return [x.id, { value: r.n, ...(r.shares !== undefined ? { liveQty: r.shares } : {}) }]; }));
     setA((s) => ({ assets: s.assets.map((x) => (after.has(x.id) ? { ...x, ...after.get(x.id) } : x)), refData: confirmed(s.refData) }));
     const fid = uid();
     if (asks && move === 'flow') setG((s) => ({ flows: [cashFlow(dCash, '更新市值', fid), ...s.flows] }));
@@ -106,7 +106,7 @@ export default function QuickUpdate({ onClose }: { onClose: () => void }) {
             {r.bad ? (
               <span className="down">看不懂這個數字</span>
             ) : auto ? (
-              typed ? <>原 {mask(sharesText(x.shares ?? 0))} {unitOf(x)}</> : <>{priceText(x.px ?? 0)}，{mask(native(x.value, x.currency))}</>
+              typed ? <>原 {mask(sharesText(x.liveQty ?? 0))} {unitOf(x)}</> : <>{priceText(x.livePx ?? 0)}，{mask(native(x.value, x.currency))}</>
             ) : typed ? (
               <>原 {mask(native(x.value, x.currency))}</>
             ) : x.currency === 'USD' ? (
@@ -126,7 +126,7 @@ export default function QuickUpdate({ onClose }: { onClose: () => void }) {
             enterKeyHint="next"
             data-first={first ? '' : undefined}
             aria-invalid={r.bad}
-            placeholder={mask(auto ? sharesText(x.shares ?? 0) : plain(x.value))}
+            placeholder={mask(auto ? sharesText(x.liveQty ?? 0) : plain(x.value))}
             value={draft[x.id] ?? ''}
             onChange={(e) => setDraft((o) => ({ ...o, [x.id]: e.target.value }))}
           />

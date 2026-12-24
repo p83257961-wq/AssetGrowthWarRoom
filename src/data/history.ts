@@ -1,5 +1,6 @@
 import type { AllocDoc, GrowthDoc } from './types';
 import { KEYS, ls } from '../config';
+import { normalizeAssets } from './alloc';
 import { dayOf } from './format';
 import { same } from './merge';
 
@@ -12,7 +13,8 @@ export interface Version {
 }
 const KEEP = 20;
 
-export const versions = (): Version[] => ls.json<Version[]>(KEYS.history) ?? [];
+/** 以前存的版本也照現在的格式整理過再拿出來用 */
+export const versions = (): Version[] => (ls.json<Version[]>(KEYS.history) ?? []).map((v) => ({ ...v, alloc: { ...v.alloc, assets: normalizeAssets(v.alloc.assets) } }));
 
 export function saveVersion(reason: string, growth: GrowthDoc, alloc: AllocDoc) {
   if (!growth.records.length && !alloc.assets.length) return;
