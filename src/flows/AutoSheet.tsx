@@ -40,7 +40,7 @@ export default function AutoSheet({ onClose }: { onClose: () => void }) {
             const f = pickFund(funds, x.currency);
             put(x.id, { q: f ? quoteOf(f) : null, funds, pick: f?.id });
           })
-        : getQuote({ ...x, ticker: guessTicker(x) }, at).then((q) => put(x.id, { q }));
+        : getQuote({ ...x, liveCode: guessTicker(x) }, at).then((q) => put(x.id, { q }));
       job.catch(() => put(x.id, { q: 'err' }));
     }
     return () => {
@@ -57,7 +57,7 @@ export default function AutoSheet({ onClose }: { onClose: () => void }) {
     const worth = cur === x.currency ? x.value : cur === 'USD' ? x.value / m.fx : x.value * m.fx;
     const ticker = fund ? fundTicker(fund) : guessTicker(x);
     const typed = (raw[x.id] ?? '').trim();
-    const guess = ok ? sharesFrom(worth, ok.then ?? ok.px, marketOf({ ...x, ticker })) : 0;
+    const guess = ok ? sharesFrom(worth, ok.then ?? ok.px, marketOf({ ...x, liveCode: ticker })) : 0;
     const n = typed ? parseShares(typed) : guess;
     const bad = typed !== '' && !(n !== null && n > 0);
     return { x, r, ok, fund, cur, ticker, guess, n: n ?? 0, bad, on: !!ok && !skip[x.id] && !bad && (n ?? 0) > 0 };
@@ -76,7 +76,7 @@ export default function AutoSheet({ onClose }: { onClose: () => void }) {
       on.map(({ x, ok, n, ticker, cur }) => [
         x.id,
         {
-          ticker, currency: cur, shares: n, px: ok!.px, pxDay: ok!.day, ...(ok!.prev ? { pxPrev: ok!.prev } : {}), value: roundValue(n * ok!.px, cur),
+          liveCode: ticker, currency: cur, liveQty: n, livePx: ok!.px, liveDay: ok!.day, ...(ok!.prev ? { livePrev: ok!.prev } : {}), value: roundValue(n * ok!.px, cur),
           ...(x.sellLimit && cur !== x.currency ? { sellLimit: Math.round(cur === 'USD' ? x.sellLimit / m.fx : x.sellLimit * m.fx) } : {}),
         },
       ])
@@ -88,12 +88,13 @@ export default function AutoSheet({ onClose }: { onClose: () => void }) {
     onClose();
   };
 
-  const status = ({ x, r, ok, fund, cur, bad }: (typeof rows)[number]) => {
+  const status = ({ x, r, ok, fund, cur, ticker, bad }: (typeof rows)[number]) => {
     if (!r) return '查價格中…';
     if (r.q === 'err') return '現在連不上，先維持手動';
     if (!ok) return isFund(x) ? '找不到這檔基金。名稱改成正式全名再試' : '找不到這個代號，維持手動';
     if (bad) return <span className="down">看不懂這個{unitOf(x)}數</span>;
-    return `${cur === 'USD' ? 'US$' : 'NT$'} ${priceText(ok.px)}・${dayText(ok.day)}${fund ? ' 淨值' : ''}`;
+    // 名稱不是代號的（例如 Bitcoin），寫出抓的是哪一個
+    return `${fund || ticker === x.name.trim().toUpperCase() ? '' : `${ticker}・`}${cur === 'USD' ? 'US$' : 'NT$'} ${priceText(ok.px)}・${dayText(ok.day)}${fund ? ' 淨值' : ''}`;
   };
   return (
     <Sheet
