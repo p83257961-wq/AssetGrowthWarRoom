@@ -30,15 +30,16 @@ export interface Asset {
   noBuy?: boolean;
   /** 調倉時完全不動（按鎖頭）；和上面兩個分開存，解鎖後原本的限制還在 */
   hold?: boolean;
-  /** 自動股價：有代號和股數，市值就由股數 × 收盤價算出來 */
-  ticker?: string;
-  shares?: number;
+  /* 自動更新市值：有代號和股數，市值就由股數 × 收盤價算出來。
+     一律用 live 開頭：舊資料裡躺著沒在用的 ticker、shares（多半是 1），同名會被當成真的股數 */
+  liveCode?: string;
+  liveQty?: number;
   /** 最近收盤價、再前一個交易日的收盤價、收盤日 */
-  px?: number;
-  pxPrev?: number;
-  pxDay?: string;
+  livePx?: number;
+  livePrev?: number;
+  liveDay?: string;
   /** 定期定額：每月幾號、扣多少台幣；last＝已經記到哪個月 */
-  dca?: { day: number; amount: number; last: string };
+  liveDca?: { day: number; amount: number; last: string };
 }
 
 export interface RefData {

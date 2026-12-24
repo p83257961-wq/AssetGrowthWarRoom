@@ -25,10 +25,10 @@ export async function findBuys(assets: Asset[], fx: number, now: Date, quote: ty
   const today = dayOf(now);
   const due = new Map<string, { asset: Asset; month: string }[]>();
   for (const asset of assets) {
-    if (!asset.dca || !isAuto(asset)) continue;
-    let month = addMonths(asset.dca.last, 1);
+    if (!asset.liveDca || !isAuto(asset)) continue;
+    let month = addMonths(asset.liveDca.last, 1);
     for (let n = 0; month <= monthOf(now) && n < 12; n++, month = addMonths(month, 1)) {
-      const date = buyDay(month, asset.dca.day);
+      const date = buyDay(month, asset.liveDca.day);
       if (date < today) due.set(date, [...(due.get(date) ?? []), { asset, month }]);
     }
   }
@@ -46,7 +46,7 @@ export async function findBuys(assets: Asset[], fx: number, now: Date, quote: ty
       }
       const cost = px * (asset.currency === 'USD' ? fx : 1);
       const tw = marketOf(asset) === 'tw';
-      const amount = asset.dca!.amount;
+      const amount = asset.liveDca!.amount;
       // 台股零股只能買整股，剩下的零頭不算投入
       const shares = tw ? Math.floor(amount / cost) : Math.round((amount / cost) * 1e4) / 1e4;
       out.push({ id: asset.id, month, date, shares, flow: shares > 0 ? { id: `dca-${asset.id}-${month}`, date, amount: tw ? Math.round(shares * cost) : amount, note: `定期定額 ${asset.name}` } : null });
@@ -59,11 +59,11 @@ export async function findBuys(assets: Asset[], fx: number, now: Date, quote: ty
 export function addBuys(assets: Asset[], buys: Buy[]): Asset[] {
   let hit = false;
   const next = assets.map((x) => {
-    const mine = buys.filter((b) => b.id === x.id && x.dca && b.month > x.dca.last).sort((p, q) => p.month.localeCompare(q.month));
-    if (!mine.length || !x.dca) return x;
+    const mine = buys.filter((b) => b.id === x.id && x.liveDca && b.month > x.liveDca.last).sort((p, q) => p.month.localeCompare(q.month));
+    if (!mine.length || !x.liveDca) return x;
     hit = true;
-    const shares = mine.reduce((s, b) => s + b.shares, x.shares ?? 0);
-    return reprice({ ...x, shares: Math.round(shares * 1e6) / 1e6, dca: { ...x.dca, last: mine[mine.length - 1].month } });
+    const shares = mine.reduce((s, b) => s + b.shares, x.liveQty ?? 0);
+    return reprice({ ...x, liveQty: Math.round(shares * 1e6) / 1e6, liveDca: { ...x.liveDca, last: mine[mine.length - 1].month } });
   });
   return hit ? next : assets;
 }

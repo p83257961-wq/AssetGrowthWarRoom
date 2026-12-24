@@ -13,29 +13,40 @@ export const SOURCES = 'FinMind、Coinbase、投信投顧公會、集保結算�
 const CRYPTO = '虛擬貨幣';
 export const FUND = '基金';
 
-export function marketOf(a: Pick<Asset, 'category' | 'currency' | 'ticker'>): Market | null {
-  const t = a.ticker ?? '';
+export function marketOf(a: Pick<Asset, 'category' | 'currency' | 'liveCode'>): Market | null {
+  const t = a.liveCode ?? '';
   if (!t || a.category === CASH || a.category === EMERGENCY) return null;
   if (/^F:[ST]\.[A-Z0-9-]{3,20}$/.test(t)) return 'fund';
   if (a.category === CRYPTO) return /^[A-Z][A-Z0-9]{1,7}$/.test(t) ? 'coin' : null;
   if (a.currency === 'TWD') return /^\d{4,6}[A-Z]?$/.test(t) ? 'tw' : null;
   return /^[A-Z]{1,5}([.-][A-Z])?$/.test(t) ? 'us' : null;
 }
-/** 名稱本身就像代號（VTI、0050、BTC）就直接用，不必再填一次 */
+const COINS: Record<string, string> = { BITCOIN: 'BTC', 比特幣: 'BTC', ETHEREUM: 'ETH', ETHER: 'ETH', 以太幣: 'ETH', 以太坊: 'ETH', SOLANA: 'SOL', 索拉納: 'SOL', RIPPLE: 'XRP', 瑞波幣: 'XRP', DOGECOIN: 'DOGE', 狗狗幣: 'DOGE', CARDANO: 'ADA', LITECOIN: 'LTC', 萊特幣: 'LTC', TETHER: 'USDT', 泰達幣: 'USDT' };
+/** 從名稱認出代號，不必再填一次：VTI、0050、Bitcoin、比特幣、「元大台灣50 0050」 */
 export function guessTicker(a: Pick<Asset, 'category' | 'currency' | 'name'>): string {
-  const ticker = a.name.trim().toUpperCase();
-  return marketOf({ ...a, ticker }) ? ticker : '';
+  const name = a.name.normalize('NFKC').trim();
+  const ok = (liveCode: string) => (marketOf({ ...a, liveCode }) ? liveCode : '');
+  const words = name.match(/[A-Za-z0-9][A-Za-z0-9.-]*|[\u4e00-\u9fff]+/g) ?? [];
+  if (a.category === CRYPTO) {
+    const known = [name, ...words].map((w) => COINS[w.toUpperCase()]).find(Boolean);
+    if (known) return ok(known);
+  }
+  const whole = ok(name.toUpperCase());
+  if (whole) return whole;
+  // 名稱裡夾著代號：只認大寫英文或數字代號，而且剛好一個才算
+  const hits = [...new Set(words.filter((w) => w.length > 1 && w === w.toUpperCase() && ok(w)))];
+  return hits.length === 1 ? hits[0] : '';
 }
 /** 基金的名稱看不出代碼，要先去查 */
 export const isFund = (a: Pick<Asset, 'category'>) => a.category === FUND;
-export const unitOf = (a: Pick<Asset, 'category' | 'currency' | 'ticker'>) => (isFund(a) || marketOf(a) === 'fund' ? '單位' : a.category === CRYPTO ? '顆' : '股');
-export const isAuto = (a: Asset) => (a.shares ?? 0) > 0 && marketOf(a) !== null;
+export const unitOf = (a: Pick<Asset, 'category' | 'currency' | 'liveCode'>) => (isFund(a) || marketOf(a) === 'fund' ? '單位' : a.category === CRYPTO ? '顆' : '股');
+export const isAuto = (a: Asset) => (a.liveQty ?? 0) > 0 && marketOf(a) !== null;
 export const roundValue = (v: number, currency: string) => (currency === 'USD' ? Math.round(v * 100) / 100 : Math.round(v));
 /** 股數或價格變了就重算市值 */
-export const reprice = (a: Asset): Asset => (isAuto(a) && a.px ? { ...a, value: roundValue((a.shares as number) * a.px, a.currency) } : a);
+export const reprice = (a: Asset): Asset => (isAuto(a) && a.livePx ? { ...a, value: roundValue((a.liveQty as number) * a.livePx, a.currency) } : a);
 /** 關掉自動更新：市值留在最後的數字 */
 export function stopAuto(a: Asset): Asset {
-  const { ticker: _t, shares: _s, px: _p, pxPrev: _v, pxDay: _d, dca: _c, ...rest } = a;
+  const { liveCode: _t, liveQty: _s, livePx: _p, livePrev: _v, liveDay: _d, liveDca: _c, ...rest } = a;
   return rest;
 }
 
@@ -84,10 +95,10 @@ export const seenAt = (t: number): Cutoff => ({ us: dayOf(new Date(t - DAY)), tw
 export const closeOn = (day: string): Cutoff => ({ us: day, tw: day, coin: day });
 
 /** 查一檔的最近收盤價，at 是順便要查的歷史時點。查不到這個代號回傳 null；連線失敗則丟出錯誤 */
-export async function getQuote(a: Pick<Asset, 'category' | 'currency' | 'ticker'>, at?: Cutoff, now = Date.now()): Promise<Quote | null> {
+export async function getQuote(a: Pick<Asset, 'category' | 'currency' | 'liveCode'>, at?: Cutoff, now = Date.now()): Promise<Quote | null> {
   const market = marketOf(a);
   if (!market || market === 'fund') return null;
-  const ticker = a.ticker as string;
+  const ticker = a.liveCode as string;
   if (market === 'coin') {
     const pair = `${ticker}-${a.currency}`;
     const px = await coin(pair);
@@ -143,15 +154,15 @@ async function fundQuotes(ids: string[]): Promise<(id: string) => Quote | null> 
 }
 
 /** 一次查一批。null＝查無此檔，'err'＝這次連不上 */
-export async function getQuotes(list: Pick<Asset, 'id' | 'category' | 'currency' | 'ticker'>[], at?: Cutoff): Promise<Map<string, Quote | null | 'err'>> {
+export async function getQuotes(list: Pick<Asset, 'id' | 'category' | 'currency' | 'liveCode'>[], at?: Cutoff): Promise<Map<string, Quote | null | 'err'>> {
   const out = new Map<string, Quote | null | 'err'>();
-  const funds = list.filter((a) => marketOf(a) === 'fund').map((a) => (a.ticker as string).slice(2));
+  const funds = list.filter((a) => marketOf(a) === 'fund').map((a) => (a.liveCode as string).slice(2));
   const nav = funds.length ? fundQuotes(funds) : null;
   nav?.catch(() => {}); // 下面會逐檔處理
   await Promise.all(
     list.map(async (a) => {
       try {
-        out.set(a.id, marketOf(a) === 'fund' ? (await nav!)((a.ticker as string).slice(2)) : await getQuote(a, at));
+        out.set(a.id, marketOf(a) === 'fund' ? (await nav!)((a.liveCode as string).slice(2)) : await getQuote(a, at));
       } catch {
         out.set(a.id, 'err');
       }
@@ -163,14 +174,18 @@ export async function getQuotes(list: Pick<Asset, 'id' | 'category' | 'currency'
 export interface OddPrice {
   id: string;
   name: string;
+  /** 上次的價格；0＝第一次抓，對不上的是股數 */
   from: number;
   to: number;
 }
-/** 跟上次差太多，多半是股票分割或資料有誤：先不套用，請使用者確認 */
+/** 差太多就先不套用，請使用者確認：跟上次的價格比（多半是股票分割），第一次則跟手上的市值比（多半是股數不對） */
 export function isOdd(a: Asset, q: Quote): boolean {
-  if (!a.px) return false;
-  const gap = a.pxDay ? (Date.parse(q.day) - Date.parse(a.pxDay)) / DAY : 0;
-  const r = q.px / a.px;
+  if (!a.livePx) {
+    const r = ((a.liveQty ?? 0) * q.px) / a.value;
+    return a.value > 0 && (r < 0.5 || r > 2);
+  }
+  const gap = a.liveDay ? (Date.parse(q.day) - Date.parse(a.liveDay)) / DAY : 0;
+  const r = q.px / a.livePx;
   return gap > 60 ? r < 0.4 || r > 2.5 : r < 0.62 || r > 1.6;
 }
 
@@ -180,14 +195,14 @@ export function applyQuotes(assets: Asset[], got: Map<string, Quote>): { assets:
   let changed = false;
   const next = assets.map((a) => {
     const q = got.get(a.id);
-    if (!q || !isAuto(a) || (a.pxDay && q.day < a.pxDay)) return a;
+    if (!q || !isAuto(a) || (a.liveDay && q.day < a.liveDay)) return a;
     if (isOdd(a, q)) {
-      odd.push({ id: a.id, name: a.name, from: a.px as number, to: q.px });
+      odd.push({ id: a.id, name: a.name, from: a.livePx ?? 0, to: q.px });
       return a;
     }
-    if (a.px === q.px && a.pxDay === q.day) return a;
+    if (a.livePx === q.px && a.liveDay === q.day) return a;
     changed = true;
-    return reprice({ ...a, px: q.px, pxDay: q.day, ...(q.prev ? { pxPrev: q.prev } : {}) });
+    return reprice({ ...a, livePx: q.px, liveDay: q.day, ...(q.prev ? { livePrev: q.prev } : {}) });
   });
   return { assets: changed ? next : assets, odd, changed };
 }
@@ -196,7 +211,7 @@ export function applyQuotes(assets: Asset[], got: Map<string, Quote>): { assets:
 export const valuedAt = (assets: Asset[], got: Map<string, Quote>): Asset[] =>
   assets.map((a) => {
     const then = got.get(a.id)?.then;
-    return isAuto(a) && then ? { ...a, value: roundValue((a.shares as number) * then, a.currency) } : a;
+    return isAuto(a) && then ? { ...a, value: roundValue((a.liveQty as number) * then, a.currency) } : a;
   });
 
 /** 反推股數：市值 ÷ 那天的價格。加密貨幣留 6 位，股票留 4 位 */
@@ -215,7 +230,7 @@ export function closeText(assets: Asset[]): string {
   const at = { us: '', tw: '', fund: '' };
   for (const a of assets) {
     const m = isAuto(a) ? marketOf(a) : null;
-    if (m && m !== 'coin' && a.pxDay && a.pxDay > at[m]) at[m] = a.pxDay;
+    if (m && m !== 'coin' && a.liveDay && a.liveDay > at[m]) at[m] = a.liveDay;
   }
   return [at.us && `美股 ${dayText(at.us)}`, at.tw && `台股 ${dayText(at.tw)}`, at.fund && `基金 ${dayText(at.fund)}`].filter(Boolean).join('、');
 }
@@ -230,9 +245,9 @@ export function dayMove(assets: Asset[], fx: number, total: number, now: Date): 
   let change = 0;
   let n = 0;
   for (const a of assets) {
-    if (!isAuto(a) || !a.px || !a.pxPrev || !a.pxDay) continue;
-    if (now.getTime() - Date.parse(a.pxDay) > 7 * DAY) continue;
-    change += (a.shares as number) * (a.px - a.pxPrev) * (a.currency === 'USD' ? fx : 1);
+    if (!isAuto(a) || !a.livePx || !a.livePrev || !a.liveDay) continue;
+    if (now.getTime() - Date.parse(a.liveDay) > 7 * DAY) continue;
+    change += (a.liveQty as number) * (a.livePx - a.livePrev) * (a.currency === 'USD' ? fx : 1);
     n++;
   }
   if (!n) return null;

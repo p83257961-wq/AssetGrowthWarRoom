@@ -76,8 +76,8 @@ export function buildModel(g: GrowthDoc, a: AllocDoc, now: Date, extra: { lastBa
   /* 要處理的事 */
   const todos: Todo[] = [];
   // 使用者確認過（價格已經換成新的）就不用再提醒
-  for (const x of (extra.odd ?? []).filter((o) => autos.some((y) => y.id === o.id && y.px === o.from)))
-    todos.push({ key: `odd-${x.id}`, level: 'act', title: `${x.name} 股價從 ${priceText(x.from)} 變成 ${priceText(x.to)}`, detail: '可能是股票分割。確認股數後才會套用新價格', action: 'asset', id: x.id, cta: '確認' });
+  for (const x of (extra.odd ?? []).filter((o) => autos.some((y) => y.id === o.id && (y.livePx ?? 0) === o.from)))
+    todos.push({ key: `odd-${x.id}`, level: 'act', title: x.from ? `${x.name} 股價從 ${priceText(x.from)} 變成 ${priceText(x.to)}` : `${x.name} 的數量和市值對不上`, detail: x.from ? '可能是股票分割。確認股數後才會套用新價格' : '確認數量後才會自動更新，市值先維持原樣', action: 'asset', id: x.id, cta: '確認' });
   const hasTargets = totals.targetSum > 0;
   if (hasHoldings && !hasTargets)
     todos.push({ key: 'targets', level: 'watch', title: '還沒設定目標占比', detail: '設好之後才能算偏離和調倉金額', action: 'targets', cta: '去設定' });

@@ -33,7 +33,7 @@ export function sampleData(now = new Date()): { growth: GrowthDoc; alloc: AllocD
   const assets = w.map(([category, name, currency, p, targetPercent, x], i): Asset => {
     const value = currency === 'USD' ? Math.round((total * p) / 100 / fx) : Math.round((total * p) / 100);
     const q = px[name];
-    return reprice({ id: `d${i}`, category, name, currency, targetPercent, value, ...(q ? { ticker: category === '基金' ? `F:S.DEMO${i}` : name, shares: sharesFrom(value, q[0], name === 'BTC' ? 'coin' : 'us'), px: q[0], pxPrev: q[1], pxDay: dayOf(last) } : {}), ...x });
+    return reprice({ id: `d${i}`, category, name, currency, targetPercent, value, ...(q ? { liveCode: category === '基金' ? `F:S.DEMO${i}` : name, liveQty: sharesFrom(value, q[0], name === 'BTC' ? 'coin' : 'us'), livePx: q[0], livePrev: q[1], liveDay: dayOf(last) } : {}), ...x });
   });
   const mix = [[22, 21, 18, 17, 5, 8.5, 0], [24, 22, 17.6, 17, 4.2, 7, 0], [25, 24, 18.6, 16.6, 4, 5.6, 0], [26, 27, 19, 16, 3.6, 3.4, 0], [28, 29, 19.6, 15, 3, 2.4, 0]];
   const cats = ['美股ETF', '美股', '台股', '基金', '虛擬貨幣', '現金'];

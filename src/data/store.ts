@@ -67,7 +67,8 @@ export class SyncedDoc<T extends object> {
   constructor(private spec: DocSpec<T>) {
     this.state = spec.readLocal() ?? spec.empty();
     const meta = ls.json<Meta<T>>(spec.metaKey);
-    this.base = meta?.base ?? null;
+    // 基準也走一次讀取的整理，換版本後欄位有增減才比得對
+    this.base = meta?.base ? spec.fromCloud(meta.base as NonNullable<Raw>) : null;
     this.editedAt = meta?.editedAt ?? 0;
   }
 
