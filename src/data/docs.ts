@@ -95,13 +95,16 @@ export const emptyGrowth = (): GrowthDoc => ({
 });
 
 /** 舊版的事件記「第幾個月後」，每過一個月就跟著往後漂。改成固定年月 */
+/** 金額是 0 的不留：以前的版本可以加了不填，圖上會多一條沒有意義的線 */
 const normalizeEvents = (list: unknown, lastMonth: string): PlanEvent[] =>
-  objects(list).map((e, i) => ({
-    id: String(e.id || `ev-${i}`),
-    at: isMonth(e.at) ? String(e.at) : addMonths(lastMonth, Math.max(1, Math.round(num(e.month)) || 12)),
-    amount: num(e.amount),
-    label: e.label ? String(e.label) : '',
-  }));
+  objects(list)
+    .map((e, i) => ({
+      id: String(e.id || `ev-${i}`),
+      at: isMonth(e.at) ? String(e.at) : addMonths(lastMonth, Math.max(1, Math.round(num(e.month)) || 12)),
+      amount: num(e.amount),
+      label: e.label ? String(e.label) : '',
+    }))
+    .filter((e) => e.amount !== 0);
 
 const normalizeFlows = (list: unknown): Flow[] =>
   objects(list)

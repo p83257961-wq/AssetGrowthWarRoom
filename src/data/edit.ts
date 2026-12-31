@@ -7,7 +7,7 @@ import { addMonths, lead, monthOf, today, uid } from './format';
 import { addFlowTo, dropFlow, KEEP_GONE, withGone } from './fuse';
 import { settle, shift, throughCash, type Source } from './money';
 import { byDate, loosen, missing, type Books } from './pair';
-import { fixOf, isAt, KEEP_TRADES, timesOf } from './ops';
+import { fixOf, isAt, KEEP_TRADES, splitSince, timesOf } from './ops';
 import { add, amend, bury, exchange, isAuto, isMoney, put, qtyOf, recast, reprice, split, stamp } from './qty';
 import { stopAuto } from './quotes';
 import { eachClosing, eachHeld, waiting } from './roll';
@@ -212,9 +212,12 @@ export function applyChange(a: Asset, c: Change, fx: number, id: string, end?: R
   const { liveEst: _, ...sure } = put(a, c.to as number, fx, c.fix, id, undefined, fxEnd);
   return sure;
 }
-/** 等著月結的那份也更正同樣的股數 */
-const mendHeld = (x: Asset, d: number, fx: number, id: string, end: RefData['fxBase']): Asset =>
-  applyChange(x, { id: x.id, to: Math.max(0, qtyOf(x) + d), fix: true }, fx, id, end);
+/** 等著月結的那份也更正同樣的股數。now＝現在這一份：那之後才拆股的，換算成那時候的股數 */
+const mendHeld = (x: Asset, more: number, now: Asset, fx: number, id: string, end: RefData['fxBase']): Asset => {
+  const d = more / splitSince(x.ops, now.ops);
+  if (!d || qtyOf(x) <= 0 || qtyOf(x) + d <= -1e-9) return x;
+  return applyChange(x, { id: x.id, to: Math.max(0, qtyOf(x) + d), fix: true }, fx, id, end);
+};
 /** 一次改好幾項：買賣、餘額、手動的市值。money 是兜不攏的那筆錢怎麼來的 */
 export function ledger(
   d: Books,
@@ -259,8 +262,7 @@ export function ledger(
     : eachClosing(next, (x) => {
         const n = fix.find((y) => y.id === x.id);
         const cur = d.a.assets.find((y) => y.id === x.id);
-        const more = n && cur ? (n.to as number) - qtyOf(cur) : 0;
-        return more && qtyOf(x) > 0 && qtyOf(x) + more > -1e-9 ? mendHeld(x, more, fx, id, fxBase) : x;
+        return n && cur ? mendHeld(x, (n.to as number) - qtyOf(cur), cur, fx, id, fxBase) : x;
       });
   const n = explain({ g, a }, money, note, id, cash.length === 1 && list.length === 1 ? cash[0].id : undefined, day);
   if (fix.length) return noteFixed(n, id);
@@ -399,9 +401,10 @@ export function saveAsset(
     if (had && f.sure && f.sure !== 1) {
       const c: Change = { id, to: f.qty, fix: true };
       if (Math.abs(f.qty - (x.liveQty as number)) > 1e-6) {
+        const now = x;
         const d = f.qty - (x.liveQty as number);
         x = applyChange(x, c, fx, op, fxBase);
-        twin = (y) => mendHeld(y, d, fx, op, fxBase);
+        twin = (y) => mendHeld(y, d, now, fx, op, fxBase);
       }
     } else if (f.sure && f.sure !== 1) {
       const k = f.sure;
@@ -415,9 +418,10 @@ export function saveAsset(
     } else if (f.delta !== undefined || f.qty !== was) {
       const c: Change =
         f.delta !== undefined ? { id, add: f.delta } : f.fix ? { id, to: f.qty, fix: true } : { id, add: f.qty - was };
+      const now = x;
       const d = f.qty - qtyOf(x);
       x = applyChange(x, c, fx, op, fxBase);
-      if (c.fix) twin = (y) => mendHeld(y, d, fx, op, fxBase);
+      if (c.fix) twin = (y) => mendHeld(y, d, now, fx, op, fxBase);
       else traded = true;
     }
     if (f.delta === undefined && f.qty !== was) delete x.liveEst;
@@ -438,7 +442,7 @@ export function saveAsset(
       liveHeld: old ? f.qty : 0,
       ...turned(x, op),
       // 同一檔只是換了計價的幣別：股數沒有變，不用換算
-      ops: cur && isAuto(cur) && cur.liveCode === live.code ? x.ops : recast(x.ops, live.px),
+      ops: cur && isAuto(cur) && cur.liveCode === live.code ? x.ops : recast(x.ops, live.px, old ? f.qty : 0),
       ...(live.prev ? { livePrev: live.prev } : {}),
       ...(live.est ? { liveEst: true } : {}),
       // 今天才加進來的，從現在的價格開始算賺賠；本來就有的，下次抓價會補上月底的
@@ -448,7 +452,7 @@ export function saveAsset(
     if (!old) x = add(x, f.qty, fx, `${op}-${id}`, { day, ...(f.paid ? { px: f.paid / f.qty } : {}) });
     changed = true;
   } else {
-    const off = isAuto(x) ? { ...stopAuto(x), ...turned(x, op), ops: recast(x.ops, 1) } : x;
+    const off = isAuto(x) ? { ...stopAuto(x), ...turned(x, op), ops: recast(x.ops, 1, x.value) } : x;
     // 關掉自動更新時，表單上帶的就是現在的市值：沒改過就不算重填。換了幣別的，表單上是換算過的數字
     const was = old && (old.currency === x.currency ? old.value : exchange(old, x.currency, fx).value);
     if (f.delta !== undefined) x = add(off, f.delta, fx, op);
