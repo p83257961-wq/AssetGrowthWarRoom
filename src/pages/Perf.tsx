@@ -15,7 +15,7 @@ import {
   wanSigned,
   ymdOf,
 } from '../data/format';
-import { Amt, Deck, Line, Seg, Unit, Zh, cx, useMobile } from '../ui/kit';
+import { Amt, Deck, Line, Seg, Unit, Zh, cx, useMobile, useNarrow } from '../ui/kit';
 import { TrendChart, type Extra, type Pt } from '../ui/charts';
 import { Blank } from '../ui/mark';
 import { useMask } from '../ui/prefs';
@@ -61,6 +61,7 @@ function Chart({ bench }: { bench: Bench[] }) {
   const { m, open, spot } = useApp();
   const mask = useMask();
   const mobile = useMobile();
+  const narrow = useNarrow();
   const top = useRef<HTMLDivElement>(null);
   // 手機上圖在重點的下面：從總覽點「今年以來」過來，直接捲到那張圖，才看得到剛剛點的那個數字
   useEffect(() => {
@@ -200,10 +201,11 @@ function Chart({ bench }: { bench: Bench[] }) {
         }
         extra={extra}
         color={metric === 'drop' ? 'var(--down)' : undefined}
-        height={mobile ? 220 : 260}
+        height={mobile ? 220 : narrow ? 244 : 260}
         tick={axisMonth}
         prefer={(k) => k.endsWith('-01')}
-        axis={(v) => (metric === 'source' ? mask(axisWan(v)) : `${v < 0 ? '−' : ''}${Number(Math.abs(v).toFixed(1))}%`)}
+        axis={(v) => (metric === 'source' ? axisWan(v) : `${v < 0 ? '−' : ''}${Number(Math.abs(v).toFixed(1))}%`)}
+        veil={metric === 'source' && !!mask('')}
         summary={`${WHAT[metric]}的走勢，${day(start.day)} 到${till(end)} ${text(end)}。左右鍵看每個月，Enter 看明細`}
         spoken={(i) =>
           extra

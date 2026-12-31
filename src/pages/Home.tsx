@@ -48,6 +48,13 @@ function Wall() {
   /** 上次打開之後賺賠多少；沒有的話，寫離下一站還差多少 */
   const news = m.visit && Math.abs(m.visit.change) >= 500 ? m.visit : null;
   const target = g.goalValue > m.total ? (nextStop(m.total, g.goalValue) ?? g.goalValue) : 0;
+  /** 金額和報酬一正一負：不是算錯，是本金多的時候剛好碰到跌（或漲） */
+  const odd =
+    m.ytd && Math.abs(m.ytd.market) >= 5000 && Math.abs(m.ytd.rate) >= 0.05 && m.ytd.market > 0 !== m.ytd.rate > 0
+      ? m.ytd.market < 0
+        ? '今年賠錢、報酬卻是正的：跌的時候本金比較多'
+        : '今年賺錢、報酬卻是負的：漲的時候本金比較多'
+      : '';
   const shown = useCount(m.total);
   const p = wanParts(shown);
   const [range, setRange] = useState<12 | 24 | 0>(12);
@@ -153,7 +160,7 @@ function Wall() {
       foot={
         <>
           <span>
-            <Zh>{`這幾行都不算存提款${m.totals.usdShare > 0 && m.day ? '，最近一天也不算匯率' : ''}`}</Zh>
+            <Zh>{odd || `這幾行都不算存提款${m.totals.usdShare > 0 && m.day ? '，最近一天也不算匯率' : ''}`}</Zh>
           </span>
           <button className="link soft" onClick={() => open({ k: 'flows' })}>
             記存提款
@@ -183,7 +190,8 @@ function Wall() {
           }
           tick={axisMonth}
           prefer={(k) => k.endsWith('-01')}
-          axis={(v) => mask(axisWan(v))}
+          axis={axisWan}
+          veil={!!mask('')}
           summary={`總資產走勢，${monthName(pts[0].key, y)}底 ${mask(wan(pts[0].v ?? 0))}，${tail.live ? '現在' : `${monthName(tail.key, y)}底`} ${mask(wan(tail.v ?? 0))}。左右鍵看每個月，Enter 看明細`}
           onPick={(i) => open({ k: 'month', month: pts[i].key })}
           idle={
