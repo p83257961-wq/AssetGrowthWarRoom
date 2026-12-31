@@ -5,6 +5,8 @@ import { addMonths, monthName, pctSigned } from '../../data/format';
 import { cx, tint, Zh } from '../../ui/kit';
 
 const mo = (k: string) => Number(k.slice(5));
+/** 好幾個月合計的，寫出是哪幾個月 */
+const spanOf = (x: SeriesRow) => (x.cover > 1 ? `${mo(addMonths(x.month, 1 - x.cover))}–${mo(x.month)}` : '');
 /** 顏色多深：12% 以上一樣深 */
 const depth = (v: number) => Math.round(Math.min(1, Math.abs(v) / 12) * 38 + 12);
 
@@ -12,8 +14,7 @@ function Cell({ x, stop }: { x: SeriesRow; /** 整張圖只有一格停得到，
   const { m, open } = useApp();
   // 這個月還沒有一個新的收盤價：不能寫成 0
   const v = x.live && m.still ? null : x.rate;
-  // 好幾個月合計的，寫出是哪幾個月
-  const span = x.cover > 1 ? `${mo(addMonths(x.month, 1 - x.cover))}–${mo(x.month)}` : '';
+  const span = spanOf(x);
   const style =
     v === null
       ? undefined
@@ -90,6 +91,7 @@ export default function Heat() {
   const { m } = useApp();
   const s = m.stats;
   const wide = m.years.find((r) => r.wide);
+  const joined = m.series.find((x) => x.cover > 1);
   return (
     <section className="card" aria-labelledby="ht-h">
       <div className="card-h">
@@ -134,11 +136,11 @@ export default function Heat() {
           <i className="sw none" /> 第一筆，或那個月沒更新
         </span>
       </div>
-      {(!!s?.merged || wide || m.series.some((r) => r.loose)) && (
+      {(joined || wide || m.series.some((r) => r.loose)) && (
         <p className="note mt-s">
           <Zh>
             {[
-              s?.merged && '寫「2–3」的是那幾個月合計，不算進賺錢的月份',
+              joined && `寫「${spanOf(joined)}」的是那幾個月合計，不算進賺錢的月份`,
               m.series.some((r) => r.loose) && '有 * 的中間有大筆存提款，是估的',
               wide && `${wide.year} 的全年含 ${addMonths(wide.startDay.slice(0, 7), 1).replace(/-0?/, '/')}`,
             ]
