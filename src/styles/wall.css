@@ -66,6 +66,10 @@
   letter-spacing: 0;
   margin-left: 9px;
 }
+/* % 是跟著數字的符號，不是單位字：貼近一點 */
+.big small.per {
+  margin-left: 4px;
+}
 /* 大數字下面的補充 */
 /* 試算到一半：存起來、改回去 */
 .drafts {
@@ -120,8 +124,8 @@
 .exact .visit {
   font-size: var(--t-note);
 }
-/* 手機比較窄：不能打開的那幾行沒有箭頭，補充的字寫到線的右端。桌機每一列都對齊同一條右緣 */
-@media (max-width: 53.75em) {
+/* 最窄的手機：不能打開的那幾行沒有箭頭，補充的字寫到線的右端。其他的每一列都對齊同一條右緣 */
+@media (max-width: 23.99em) {
   .lines .m:last-child {
     grid-column: 3 / -1;
   }
@@ -141,6 +145,9 @@
   color: var(--ink-3);
   font-size: var(--t-note);
   text-align: right;
+}
+.lines .m .plain {
+  color: var(--ink-2);
 }
 /* 和大盤差多少：一眼要看得到 */
 .versus {
@@ -264,10 +271,11 @@
   top: calc(var(--bar) + env(safe-area-inset-top));
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
+  align-content: center;
   gap: 2px 28px;
   min-height: 3.25rem;
-  padding: 6px max(var(--pad), calc((100vw - var(--wide)) / 2)) 11px;
+  padding: 6px max(var(--pad), calc((100% - var(--wide)) / 2)) 11px;
   background: var(--wall);
   color: var(--ink-2);
   box-shadow:

@@ -20,6 +20,19 @@
 .split > .stack {
   gap: 24px;
 }
+/* 未來頁：假設、大筆收支和財務自由、最後的說明 */
+.fut {
+  grid-template: 'a s' auto 'a n' 1fr / var(--side) minmax(0, 1fr);
+}
+.fut > .stack {
+  grid-area: s;
+}
+.fut > .assume {
+  grid-area: a;
+}
+.fut > .out {
+  grid-area: n;
+}
 .stack {
   display: grid;
   gap: 20px;
@@ -59,8 +72,60 @@
 }
 .board > .a-alloc .alloc {
   flex: 1;
-  grid-auto-rows: minmax(3.25rem, 4.5rem);
-  align-content: start;
+  grid-auto-rows: minmax(3.25rem, 1fr);
+}
+/* 左邊高出太多：兩欄各排各的（見 Home 的 useBoard） */
+.board[data-free] {
+  grid-template: 'todo alloc' auto 'todo goal' auto 'cash goal' 1fr / var(--side) minmax(0, 1fr);
+  align-items: start;
+}
+.board[data-free] > .a-alloc .alloc {
+  grid-auto-rows: 4.5rem;
+}
+/* 大螢幕：現金和目標疊在第三欄，不用往下捲就幾乎全部看得到。三欄一樣高；
+   要處理的事全部展開之後，多的往下長，不會把旁邊的撐開 */
+@media (min-width: 112.5em) {
+  /* 未來頁：滑桿排兩欄，大筆收支疊在下面；右邊那一欄和總覽的第三欄一樣寬，只放財務自由 */
+  .fut {
+    grid-template: 'a f' auto 'e f' auto 'n f' 1fr / minmax(0, 1fr) 27rem;
+  }
+  .fut > .stack:not(.assume) {
+    display: contents;
+  }
+  .fut .a-events {
+    grid-area: e;
+  }
+  .fut .a-free {
+    grid-area: f;
+  }
+  .assume {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 48px !important;
+  }
+  .assume > :not(.slider, .check) {
+    grid-column: 1 / -1;
+  }
+  .assume > .seg {
+    max-width: 27rem;
+  }
+  .assume > .check {
+    align-self: center;
+  }
+  .board,
+  .board[data-free] {
+    grid-template: 'todo alloc cash' auto 'todo alloc goal' auto / var(--side) minmax(0, 1fr) 27rem;
+    gap: 0 24px;
+    align-items: stretch;
+  }
+  .board:has(> .a-todo[data-all]) {
+    grid-template: 'todo alloc cash' auto 'todo alloc goal' auto 'todo . .' 1fr / var(--side) minmax(0, 1fr) 27rem;
+  }
+  .board > .a-cash {
+    margin-bottom: 24px;
+  }
+  .board[data-free] > .a-alloc .alloc {
+    grid-auto-rows: minmax(3.25rem, 1fr);
+  }
 }
 .stack > .card-h {
   margin-bottom: 0;
@@ -147,6 +212,9 @@
   justify-self: start;
   margin-left: -17px;
 }
+.btn.sm.flush {
+  margin-left: -13px;
+}
 .icon {
   width: var(--ctl);
   height: var(--ctl);
@@ -186,6 +254,9 @@
     text-decoration-color: currentColor;
     color: var(--ink);
   }
+}
+.link.care {
+  color: var(--warn);
 }
 .link.self {
   justify-self: start;
@@ -238,7 +309,7 @@
   bottom: 3px;
   height: 2px;
   border-radius: 1px;
-  background: var(--own);
+  background: var(--ink);
 }
 /* 換一整張圖的：和頂列的分頁同一種畫法 */
 .seg.tabs-in {
@@ -462,6 +533,15 @@ button.tag::after {
   background: none;
   box-shadow: inset 0 0 0 2px var(--dot-watch);
 }
+/* 要緊的寫在標題後面，和標題黏在一起 */
+.now-t {
+  display: inline-block;
+  margin-left: 8px;
+  color: var(--warn);
+  font-size: var(--t-note);
+  font-weight: 600;
+  white-space: nowrap;
+}
 .todo b,
 .todo .note {
   display: block;
@@ -536,7 +616,8 @@ button.tag::after {
 }
 .ruler .fill {
   left: 0;
-  min-width: 4px;
+  /* 再少也畫得出圓頭，不會像被切掉 */
+  min-width: 8px;
   background: var(--c);
   border-radius: 6px;
 }

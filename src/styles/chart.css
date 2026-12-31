@@ -27,6 +27,15 @@
 .chart .tail {
   fill: var(--ink-2);
 }
+/* 最低點的數字常常壓在格線上：外圈用底色描一層 */
+.chart .low-t {
+  font-weight: 600;
+  fill: var(--ink);
+  paint-order: stroke;
+  stroke: color-mix(in srgb, var(--wall), var(--canvas) 65%);
+  stroke-width: 6px;
+  stroke-linejoin: round;
+}
 .chart .area-t {
   font-size: 13px;
   fill: var(--ink-2);
@@ -58,18 +67,20 @@
   stroke: var(--bench);
   stroke-width: 1.25;
 }
-.chart .grid {
+.chart .grid,
+.chart .zero,
+.rib {
   stroke: var(--line);
+  stroke-width: var(--hair, 1px);
+  vector-effect: non-scaling-stroke;
   shape-rendering: crispEdges;
 }
 .chart .zero {
   stroke: var(--line-2);
-  shape-rendering: crispEdges;
 }
 /* 線底下一個月一條細線。有大盤一起比的時候淡一點 */
 .rib {
   stroke: var(--rib);
-  shape-rendering: crispEdges;
 }
 .rib.thin {
   stroke-opacity: 0.55;

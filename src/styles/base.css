@@ -8,7 +8,13 @@ html {
   background: var(--canvas);
   -webkit-text-size-adjust: 100%;
   /* 用鍵盤跳到的東西不要躲在頂列後面 */
-  scroll-padding: calc(var(--bar) + 16px) 0 40px;
+  scroll-padding: calc(var(--bar) + 20px) 0 40px;
+}
+/* 大螢幕（視窗寬 1800px 以上）：內容放寬，一頁看得到更多。字不變大，想要大一點的自己縮放 */
+@media (min-width: 112.5em) {
+  :root {
+    --wide: 105rem;
+  }
 }
 /* 未來頁的結果條貼在頂列下面，鍵盤跳到的東西要再往下讓一點 */
 html:has(.echo) {
@@ -22,6 +28,7 @@ html:has(.echo) {
 }
 body {
   margin: 0;
+  min-height: 100dvh;
   background: var(--canvas);
   color: var(--ink);
   font: 400 var(--t-body) / 1.6 var(--sans);
@@ -293,7 +300,9 @@ html:has(.echo) .top {
 .sync {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
+  min-width: var(--ctl);
   color: var(--ink-3);
   font-size: var(--t-note);
   min-height: var(--ctl);
@@ -338,5 +347,63 @@ html:has(.echo) .top {
 @keyframes blink {
   to {
     opacity: 0.25;
+  }
+}
+
+/* ── 捲軸：細細一條，跟著主題 ──
+   Windows 預設的是灰色方塊，上下還有三角形，會凸出卡片的圓角。用手指捲的裝置本來就是浮在上面的，不用動 */
+@media (hover: hover) and (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    min-height: 3rem;
+    border: 3px solid transparent;
+    border-radius: 6px;
+    background: var(--thumb) content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--thumb-on);
+  }
+  html::-webkit-scrollbar {
+    width: 14px;
+  }
+  html::-webkit-scrollbar-thumb {
+    border-width: 4px;
+    border-radius: 7px;
+  }
+  /* 視窗開著時，遮罩蓋不到最右邊的捲軸：那裡露出來的是整頁的底色，換成一樣暗的（內容有自己的底色，不受影響） */
+  html:has(dialog[open]) {
+    background: var(--dim);
+  }
+  /* 上下讓開卡片的圓角。平常看不到，滑到卡片上或用鍵盤停在裡面才出現：旁邊已經有整頁的捲軸了 */
+  .side::-webkit-scrollbar-track {
+    margin: 14px 0;
+  }
+  .side:not(:hover, :focus-within) {
+    --thumb: transparent;
+  }
+  @supports selector(::-webkit-scrollbar) {
+    :root {
+      --sb: 12px;
+    }
+  }
+}
+/* 裡面會捲的（試算那張卡、視窗的內容）：捲軸的位置先留好，從右邊的留白裡扣，
+   清單變長變短，內容都不會左右跳，左右留白也一樣寬 */
+.side,
+.sheet-b {
+  scrollbar-gutter: stable;
+}
+/* Firefox 只認這兩個。支援上面那一種的不能寫，寫了就會變回系統的樣子 */
+@supports not selector(::-webkit-scrollbar) {
+  html,
+  .side,
+  .sheet-b,
+  .sheet-p {
+    scrollbar-width: thin;
+    scrollbar-color: var(--thumb) transparent;
   }
 }

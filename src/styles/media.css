@@ -16,7 +16,10 @@
     font-size: min(3.5rem, 5.6vw);
   }
   .split {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template: none / minmax(0, 1fr);
+  }
+  .fut > * {
+    grid-area: auto !important;
   }
   .side {
     display: none;
@@ -38,6 +41,28 @@
     min-height: 3.125rem;
   }
 }
+/* 圖上面那行讀數和挑期間的按鈕擠在一起，會折成四行：按鈕換到下一列 */
+@media (min-width: 53.76em) and (max-width: 62em) {
+  .deck-in {
+    min-height: 35.625rem;
+  }
+  .deck .cap-row:has(> .seg) {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .deck .cap-row:has(> .seg) .readout {
+    flex: 1 0 100%;
+  }
+}
+/* 總覽排成一欄時，最後兩張卡很矮，並排就好 */
+@media (min-width: 53.76em) and (max-width: 82.5em) {
+  .stack:has(> .a-todo) {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  }
+  .stack > :is(.a-todo, .a-alloc) {
+    grid-column: 1 / -1;
+  }
+}
 @media (min-width: 40em) and (max-width: 82.5em) {
   /* 假設：滑桿排兩欄 */
   .assume {
@@ -48,7 +73,7 @@
     grid-column: 1 / -1;
   }
   .todo-g > .btn {
-    width: min(100%, 22rem);
+    width: calc((100% - 44px) / 2);
   }
   /* 平板夠寬：要處理的事排兩欄 */
   .todo:has(li:nth-child(2)) {
@@ -86,8 +111,7 @@
     gap: 0;
   }
   .sync {
-    min-width: 32px;
-    justify-content: center;
+    min-width: 44px;
   }
   /* 沒同步成功時要看得到字。放不下時站名讓位 */
   .top-in:has(.tag) .name {
@@ -250,8 +274,9 @@
   .ask .in {
     min-height: 2.75rem;
   }
+  /* 字放大的時候，七位數也要放得下，不能少看一個 0 */
   .in.big-in {
-    font-size: var(--t-field);
+    font-size: min(var(--t-field), 7vw);
   }
 
   .deck-b .btn {
@@ -366,6 +391,12 @@
   .g2 {
     gap: 14px 12px;
   }
+  .g3 {
+    grid-template-columns: 1fr 1fr;
+  }
+  .g3 > :last-child {
+    grid-column: 1 / -1;
+  }
   /* 帳戶名稱加餘額，半格寫不下 */
   .g2.one-m {
     grid-template-columns: minmax(0, 1fr);
@@ -433,7 +464,7 @@
     padding-right: 8px;
   }
   .sheet-b {
-    padding: 4px max(18px, env(safe-area-inset-right)) 22px max(18px, env(safe-area-inset-left));
+    padding: 4px calc(max(18px, env(safe-area-inset-right)) - var(--sb)) 22px max(18px, env(safe-area-inset-left));
   }
   .sheet-p {
     padding: 0 max(18px, env(safe-area-inset-right)) 12px max(18px, env(safe-area-inset-left));
@@ -738,6 +769,7 @@
 /* 字放很大、或視窗放到四倍：標題、清單、按鈕加起來比螢幕還高。整張一起捲，「儲存」貼在底下一直看得到 */
 @media (max-width: 16.5em), (max-height: 20em) {
   .sheet-in {
+    --sb: 0px;
     overflow: auto;
     /* 跳到下一格時，不要停在釘住的「儲存」後面 */
     scroll-padding-bottom: 7.5rem;
@@ -747,13 +779,17 @@
     flex: none;
     min-height: 0;
     overflow: visible;
-    mask-image: none !important;
+  }
+  .sheet-e,
+  .sheet-h::after {
+    display: none;
   }
   .sheet-f {
     position: sticky;
     bottom: 0;
     z-index: 2;
     padding-block: 8px;
+    background: var(--surface);
   }
 }
 @media (max-width: 16.5em) {
@@ -877,7 +913,9 @@
 }
 [data-short] .sheet-b {
   padding-top: 12px;
-  mask-image: none !important;
+}
+[data-short] .sheet-e {
+  display: none;
 }
 [data-short] .plan-f {
   position: static;
