@@ -120,7 +120,7 @@ function Chart({ bench }: { bench: Bench[] }) {
         : `${monthName(r.month, y)}底`;
   /** 到這一天為止有大筆存提款、不知道當天的總資產：算出來的是約略值 */
   const about = (r: SeriesRow) =>
-    all.some((x) => x.loose && x.day <= r.day && (metric === 'drop' || x.day > start.day)) ? '約 ' : '';
+    (metric === 'drop' ? r.dropLoose : all.some((x) => x.loose && x.day <= r.day && x.day > start.day)) ? '約 ' : '';
   const text = (r: SeriesRow) =>
     metric === 'source'
       ? mask(wan(r.totalAssets))
@@ -201,6 +201,7 @@ function Chart({ bench }: { bench: Bench[] }) {
         }
         extra={extra}
         color={metric === 'drop' ? 'var(--down)' : undefined}
+        low={metric === 'drop' ? (v) => pct(v) : undefined}
         height={mobile ? 220 : narrow ? 244 : 260}
         tick={axisMonth}
         prefer={(k) => k.endsWith('-01')}
@@ -264,6 +265,8 @@ function Wall({ bench, mate }: { bench: Bench[]; mate?: Bench }) {
   const tenth = (v: number) => Math.round(v * 10) / 10;
   const lag = s && near !== null ? tenth(s.recent) - tenth(near) : null;
   const year = !!s?.recentYear && s.recentFrom.month !== first.month;
+  const mask = useMask();
+  const stray = m.strays[m.strays.length - 1];
   /** 看不出單月賺賠的有幾個月 */
   const skipped = s ? m.series.filter((r) => !r.live).length - 1 - s.sampled : 0;
   return (
@@ -318,7 +321,7 @@ function Wall({ bench, mate }: { bench: Bench[]; mate?: Bench }) {
                 tone={s.drawdown >= -0.05 ? undefined : 'down'}
                 more={s.drawdown >= -0.05 ? undefined : `高點 ${endName(s.peakMonth, y)}`}
               >
-                {s.drawdown >= -0.05 ? '就在高點' : `${s.loose ? '約 ' : ''}${pctSigned(s.drawdown)}`}
+                {s.drawdown >= -0.05 ? '就在高點' : `${s.dropLoose ? '約 ' : ''}${pctSigned(s.drawdown)}`}
               </Line>
             )}
             <Line
@@ -327,7 +330,7 @@ function Wall({ bench, mate }: { bench: Bench[]; mate?: Bench }) {
               more={s.maxDrawdown < -0.05 ? (s.bottomNow ? '現在' : endName(s.bottomMonth, y)) : undefined}
               onOpen={s.maxDrawdown < -0.05 ? () => open({ k: 'month', month: s.bottomMonth }) : undefined}
             >
-              {s.loose && s.maxDrawdown < -0.05 && '約 '}
+              {s.maxLoose && s.maxDrawdown < -0.05 && '約 '}
               {pct(s.maxDrawdown)}
             </Line>
             <Line label="賺錢的月份" more={s.sampled ? `${s.sampled} 個月裡 ${s.wins} 個` : undefined}>
@@ -337,7 +340,18 @@ function Wall({ bench, mate }: { bench: Bench[]; mate?: Bench }) {
         )
       }
       foot={
-        s && (
+        s &&
+        (stray ? (
+          // 比平常那句重要：上面每一個報酬都會受影響
+          <>
+            <span>
+              <Zh>{`${monthName(stray.month, y)}有 ${mask(wan(stray.twd))}沒記是哪來的，報酬算高了`}</Zh>
+            </span>
+            <button className="link soft" onClick={() => open({ k: 'record', month: stray.month })}>
+              去改 {monthName(stray.month, y)}
+            </button>
+          </>
+        ) : (
           <span>
             <Zh>
               {[
@@ -349,7 +363,7 @@ function Wall({ bench, mate }: { bench: Bench[]; mate?: Bench }) {
                 .join('；')}
             </Zh>
           </span>
-        )
+        ))
       }
     >
       <Chart bench={bench} />

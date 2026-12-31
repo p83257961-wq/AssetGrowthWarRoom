@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useLanding } from '../ctx';
 import { nextStop } from '../data/assume';
 import { IMPORTED, yearsBack } from '../data/calc';
+import { stuckText } from '../data/todos';
 import {
   axisMonth,
   axisWan,
@@ -24,8 +25,8 @@ import { AllocCard, CashCard, GoalCard } from './home/Cards';
 import Todos from './home/Todos';
 
 /** 賺賠和百分比，差不到半塊錢就寫「沒有變」。還沒有新收盤價的（still）不能說沒有變；
-    loose＝有大筆存提款、不知道當天的總資產，百分比是估的 */
-const moved = (v: number, rate: number, { still = false, loose = false } = {}) =>
+    loose＝有大筆存提款、不知道當天的總資產，百分比是估的；plain＝金額和百分比一正一負，百分比不上色，才不會一紅一綠 */
+const moved = (v: number, rate: number, { still = false, loose = false, plain = false } = {}) =>
   Math.abs(v) < 0.5
     ? still
       ? { children: '—', more: '還沒有新價格' }
@@ -33,7 +34,7 @@ const moved = (v: number, rate: number, { still = false, loose = false } = {}) =
     : {
         children: <Amt v={v} signed tone />,
         more: (
-          <span className={cx('nb', tint(rate))}>
+          <span className={cx('nb', plain ? 'plain' : tint(rate))}>
             {loose && '約 '}
             {pctSigned(rate)}
           </span>
@@ -49,11 +50,19 @@ function Wall() {
   const news = m.visit && Math.abs(m.visit.change) >= 500 ? m.visit : null;
   const target = g.goalValue > m.total ? (nextStop(m.total, g.goalValue) ?? g.goalValue) : 0;
   /** 金額和報酬一正一負：不是算錯，是本金多的時候剛好碰到跌（或漲） */
-  const odd =
-    m.ytd && Math.abs(m.ytd.market) >= 5000 && Math.abs(m.ytd.rate) >= 0.05 && m.ytd.market > 0 !== m.ytd.rate > 0
-      ? m.ytd.market < 0
-        ? '今年賠錢、報酬卻是正的：跌的時候本金比較多'
-        : '今年賺錢、報酬卻是負的：漲的時候本金比較多'
+  const clash =
+    !!m.ytd && Math.abs(m.ytd.market) >= 5000 && Math.abs(m.ytd.rate) >= 0.05 && m.ytd.market > 0 !== m.ytd.rate > 0;
+  /** 今年有一筆錢像是存進來的，沒記到：報酬算高了。連到那個月去改 */
+  const stray = m.strays.find((x) => x.month.startsWith(m.cur.slice(0, 4)));
+  const strayName = stray && monthName(stray.month, m.now.getFullYear());
+  const odd = stray
+    ? clash && m.ytd!.market < 0
+      ? `${strayName}有筆錢沒記到，所以今年賠錢，報酬還是正的`
+      : `${strayName}有筆錢沒記到，報酬算高了`
+    : clash
+      ? m.ytd!.market < 0
+        ? '今年賠錢、報酬還是正的：跌的時候本金比較多'
+        : '今年賺錢、報酬還是負的：漲的時候本金比較多'
       : '';
   const shown = useCount(m.total);
   const p = wanParts(shown);
@@ -109,7 +118,13 @@ function Wall() {
             {mask(twd(m.total))}
           </span>
           {m.liabilities > 0 && <span className="nb">扣掉負債後 {mask(wan(m.netWorth))}</span>}
-          {target > 0 && !news && !m.liabilities && (
+          {/* 自己填的市值好幾天沒更新：這個數字是哪一天的，比離目標還差多少重要 */}
+          {m.stuck && (
+            <button className="link soft care visit" onClick={() => open({ k: 'update' })}>
+              {stuckText(m.stuck)}
+            </button>
+          )}
+          {target > 0 && !news && !m.liabilities && !m.stuck && (
             <span className="nb visit">
               離 {mask(axisWan(target))}還差 {mask(wan(target - m.total))}
             </span>
@@ -142,7 +157,7 @@ function Wall() {
             <Line
               label={`${m.ytd.label}${m.ytd.est ? '（暫估）' : ''}`}
               onOpen={() => go('perf', 'ytd')}
-              {...moved(m.ytd.market, m.ytd.rate, { still: m.still, loose: m.ytd.loose })}
+              {...moved(m.ytd.market, m.ytd.rate, { still: m.still, loose: m.ytd.loose, plain: clash })}
             />
           )}
           {m.stats && (
@@ -152,7 +167,9 @@ function Wall() {
               tone={m.stats.drawdown >= -0.05 ? undefined : 'down'}
               more={m.stats.drawdown < -0.05 ? `高點 ${endName(m.stats.peakMonth, y)}` : undefined}
             >
-              {m.stats.drawdown >= -0.05 ? '就在高點' : `${m.stats.loose ? '約 ' : ''}${pctSigned(m.stats.drawdown)}`}
+              {m.stats.drawdown >= -0.05
+                ? '就在高點'
+                : `${m.stats.dropLoose ? '約 ' : ''}${pctSigned(m.stats.drawdown)}`}
             </Line>
           )}
         </>
@@ -162,9 +179,15 @@ function Wall() {
           <span>
             <Zh>{odd || `這幾行都不算存提款${m.totals.usdShare > 0 && m.day ? '，最近一天也不算匯率' : ''}`}</Zh>
           </span>
-          <button className="link soft" onClick={() => open({ k: 'flows' })}>
-            記存提款
-          </button>
+          {stray ? (
+            <button className="link soft" onClick={() => open({ k: 'record', month: stray.month })}>
+              去改 {strayName}
+            </button>
+          ) : (
+            <button className="link soft" onClick={() => open({ k: 'flows' })}>
+              記存提款
+            </button>
+          )}
         </>
       }
     >
@@ -212,7 +235,9 @@ function Wall() {
             const r = m.series.find((x) => x.month === pts[i]?.key);
             return (
               <>
-                <span>{live ? '現在' : `${monthName(pts[i].key, y)}底`}</span>
+                <span>
+                  {live ? (m.stuck ? `${mdOf(dateOf(m.stuck.day))} 的市值` : '現在') : `${monthName(pts[i].key, y)}底`}
+                </span>
                 <b>
                   <Amt v={pts[i].v ?? 0} />
                 </b>
@@ -236,7 +261,7 @@ function Wall() {
               )}
               {m.closed && (
                 <span>
-                  <Closed lead="收盤價：" text={m.closed} />
+                  <Closed lead="價格日期：" text={m.closed} />
                 </span>
               )}
             </>
@@ -260,8 +285,36 @@ function Wall() {
   );
 }
 
+/** 「配置」一列最高拉到幾 rem。再高就太鬆了 */
+const TALL = 5;
+/** 下半部兩欄各兩張卡。左右差不多高時對齊成兩排，配置的每一列撐開一點補滿；
+    「要處理的事」高出太多就各排各的，配置底下才不會空一大塊。回傳 ref 要掛在外框上 */
+function useBoard(on: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [free, setFree] = useState(false);
+  useLayoutEffect(() => {
+    const [todo, card, list] = ['.a-todo', '.a-alloc', '.alloc'].map((s) => ref.current?.querySelector<HTMLElement>(s));
+    if (!on || !todo || !card || !list) return setFree(false);
+    const fit = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const most = card.offsetHeight - list.offsetHeight + list.children.length * TALL * rem;
+      // 裡面的東西實際排到哪裡：卡片自己可能是被旁邊撐高的，量它會一直換來換去
+      const end = todo.lastElementChild?.getBoundingClientRect().bottom ?? 0;
+      const own = end - todo.getBoundingClientRect().top + parseFloat(getComputedStyle(todo).paddingBottom);
+      setFree(own > most);
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(todo);
+    ro.observe(card);
+    return () => ro.disconnect();
+  }, [on]);
+  return { ref, 'data-free': free || undefined };
+}
+
 export default function Home() {
+  const { m } = useApp();
   const narrow = useNarrow();
+  const board = useBoard(!narrow && m.hasHoldings);
   useLanding();
   return (
     <>
@@ -269,7 +322,7 @@ export default function Home() {
       <Wall />
       <div className="page">
         <LegacyNotice />
-        <div className={narrow ? 'stack' : 'board'}>
+        <div className={narrow ? 'stack' : 'board'} {...board}>
           <Todos />
           <AllocCard />
           {narrow ? (
