@@ -1,0 +1,60 @@
+/* ── 登入 ── */
+.gate {
+  position: relative;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 24px 24vh;
+  overflow: hidden;
+  background: linear-gradient(var(--wall), var(--canvas) 95%);
+}
+.gate .backdrop {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: max(100%, 940px);
+  height: 40vh;
+  transform: translateX(-50%);
+}
+.gate form {
+  position: relative;
+  width: min(348px, 100%);
+  display: grid;
+  gap: 18px;
+}
+.gate h1 {
+  font-size: var(--t-field);
+  margin-bottom: 6px;
+}
+/* 還沒有資料的頁面：和登入一樣寬、一樣靠左 */
+.blank {
+  min-height: calc(100dvh - var(--bar));
+  padding-bottom: 30vh;
+}
+.blank .empty {
+  position: relative;
+  width: min(348px, 100%);
+  margin: 0;
+  text-align: left;
+  justify-items: start;
+}
+.blank .acts {
+  justify-content: flex-start;
+}
+.gate .in {
+  min-height: 3.25rem;
+  padding-right: 52px;
+}
+.gate .affix > .in {
+  padding-left: 16px;
+}
+.gate .affix .icon {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  height: calc(100% - 10px);
+}
+.gate form .btn {
+  min-height: 3.25rem;
+  font-size: 1rem;
+}

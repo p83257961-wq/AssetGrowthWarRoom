@@ -1,0 +1,342 @@
+/* ── 基礎 ── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  background: var(--canvas);
+  -webkit-text-size-adjust: 100%;
+  /* 用鍵盤跳到的東西不要躲在頂列後面 */
+  scroll-padding: calc(var(--bar) + 16px) 0 40px;
+}
+/* 未來頁的結果條貼在頂列下面，鍵盤跳到的東西要再往下讓一點 */
+html:has(.echo) {
+  scroll-padding-top: calc(var(--bar) + 4.125rem);
+}
+/* 手機上視窗開著時，後面不要跟著捲。桌機改由滾輪事件擋，捲軸才不會消失、畫面不會左右跳 */
+@media (hover: none) {
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+}
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font: 400 var(--t-body) / 1.6 var(--sans);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+h1,
+h2,
+h3 {
+  font-weight: 600;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+b,
+strong {
+  font-weight: 600;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  font-variant-numeric: inherit;
+}
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+::placeholder {
+  color: var(--ink-3);
+  font-weight: 400;
+  opacity: 1;
+}
+main:focus,
+.sheet-b:focus {
+  outline: none;
+}
+/* 內容裡沒有按鈕的視窗，鍵盤是停在內容上：要看得出停在哪 */
+.sheet-b[tabindex='0']:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -3px;
+}
+/* 小工具 */
+.blk {
+  display: block;
+}
+.bad,
+.note .bad {
+  color: var(--act);
+}
+.far,
+.note .far {
+  color: var(--warn);
+}
+.light {
+  font-weight: 400;
+}
+/* 只有印出來才寫的 */
+.only-p {
+  display: none;
+}
+[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/* 從別頁點過來、停在這張卡片時，不要躲在頂列後面 */
+main [id] {
+  scroll-margin-top: calc(var(--bar) + 20px);
+}
+.mt {
+  margin-top: 14px;
+}
+.mt-s {
+  margin-top: 10px;
+}
+.mb {
+  margin-bottom: 14px;
+}
+/* 要留意、但不是賠錢的 */
+.care,
+.note .care {
+  color: var(--warn);
+}
+/* 單位比數字小一號、淡一點，數字才是主角 */
+.u {
+  /* 再小也有 12px，看得清楚 */
+  font-size: max(0.75rem, 0.78em);
+  font-weight: 400;
+  color: var(--ink-3);
+}
+/* 一段話：放不下時整段換行，不會剩一兩個字掛在下一行 */
+.seg-t {
+  display: inline-block;
+  margin-right: 14px;
+}
+.skip {
+  position: fixed;
+  z-index: 40;
+  top: 0;
+  left: 16px;
+  transform: translateY(-110%);
+  padding: 10px 18px;
+  border-radius: 0 0 12px 12px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+.skip:focus {
+  transform: none;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+svg {
+  display: block;
+  flex-shrink: 0;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.up {
+  color: var(--up);
+}
+.down {
+  color: var(--down);
+}
+.mut {
+  color: var(--ink-3);
+}
+.nb {
+  white-space: nowrap;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ── 最上面一列 ── */
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--wall);
+  padding-top: env(safe-area-inset-top);
+}
+[data-scrolled] .top {
+  box-shadow:
+    0 1px 0 var(--line),
+    0 10px 24px -18px rgba(19, 27, 41, 0.35);
+}
+/* 未來頁的結果條貼在下面時，中間不要有線 */
+html:has(.echo) .top {
+  box-shadow: none;
+}
+.top-in {
+  max-width: calc(var(--wide) + var(--pad) * 2);
+  margin: 0 auto;
+  padding: 0 var(--pad);
+  height: var(--bar);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mark {
+  fill: none;
+  stroke: var(--own);
+}
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--t-head);
+  font-weight: 600;
+  margin-left: 5px;
+  /* 中文字在行裡偏高一點，往下推才會和標誌、按鈕對齊 */
+  padding-top: 1.5px;
+  white-space: nowrap;
+}
+.tabs {
+  display: flex;
+  gap: 2px;
+  margin-left: 26px;
+}
+.tab {
+  flex: none;
+  white-space: nowrap;
+  height: 2.375rem;
+  padding: 1.5px 16px 0;
+  border-radius: 12px;
+  color: var(--ink-2);
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+@media (hover: hover) {
+  .tab:not([aria-current]):hover {
+    color: var(--ink);
+    background: var(--hover);
+  }
+}
+/* 現在在哪一頁：字變粗，底下一條墨藍的線 */
+.tab[aria-current='page'] {
+  position: relative;
+  color: var(--ink);
+  font-weight: 600;
+}
+.tab[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 14px);
+  width: 28px;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--own);
+}
+/* 換帳本很少用到，不要比分頁還搶眼。用手指按的還是要夠高，按錯會整頁換帳本 */
+@media (pointer: fine) {
+  .top .seg {
+    --ctl: 2.125rem;
+  }
+}
+.top-end {
+  flex-shrink: 0;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.top-end .btn.primary {
+  margin-left: 8px;
+}
+.sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-3);
+  font-size: var(--t-note);
+  min-height: var(--ctl);
+  padding: 0 10px;
+  border-radius: 12px;
+}
+@media (hover: hover) {
+  button.sync:hover {
+    background: var(--hover);
+  }
+}
+.sync i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.sync[data-s='synced'] i {
+  background: var(--ok);
+}
+.sync[data-s='saving'] i,
+.sync[data-s='connecting'] i {
+  background: var(--ink);
+  animation: blink 0.8s ease-in-out infinite alternate;
+}
+/* 離線不是出錯：空心圓點 */
+.sync[data-s='offline'] i {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.sync[data-s='offline'] {
+  color: var(--ink);
+}
+.sync[data-s='denied'],
+.sync[data-s='error'] {
+  color: var(--act);
+}
+.sync[data-s='denied'] i,
+.sync[data-s='error'] i {
+  background: var(--act);
+}
+@keyframes blink {
+  to {
+    opacity: 0.25;
+  }
+}

@@ -1,0 +1,174 @@
+/* ── 列印 ──
+   白底黑字；按鈕、選單和拉桿不印。一張 A4 放得下持倉表的全部欄位 */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+  :root {
+    --side: 22rem;
+  }
+  html {
+    font-size: 12px;
+  }
+  html,
+  body,
+  .top,
+  .deck {
+    background: none !important;
+    box-shadow: none !important;
+  }
+  * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .dock,
+  .toasts,
+  .top-end,
+  .tabs,
+  .side,
+  .skip,
+  .btn,
+  .icon,
+  .seg,
+  .rail,
+  .chip,
+  .link,
+  .no-p,
+  .only-m,
+  .only-n,
+  .deck select,
+  .card-h select,
+  .deck-b,
+  .go-to,
+  .echo,
+  dialog {
+    display: none !important;
+  }
+  .only-p {
+    display: inline;
+  }
+  .top {
+    position: static;
+    border-bottom: 1px solid var(--line-2);
+  }
+  /* 牆：左邊重點、右邊圖，和螢幕上一樣 */
+  .deck-in {
+    grid-template: 'h c' auto 'f c' 1fr / var(--side) minmax(0, 1fr);
+    gap: 14px 32px;
+    min-height: 0;
+    padding: 18px var(--pad);
+  }
+  .big {
+    font-size: 4rem;
+  }
+  /* 紙比較窄，左邊那欄的名稱長的就換行，不要壓到數字 */
+  .lines .l {
+    white-space: normal;
+  }
+  .big.long {
+    font-size: 3.2rem;
+  }
+  .chart,
+  .chart svg {
+    height: auto !important;
+  }
+  .page {
+    margin-top: 0 !important;
+    padding: 0 0 0;
+  }
+  .split,
+  .board,
+  .stack {
+    display: block;
+  }
+  .card {
+    margin-bottom: 12px;
+    border: 1px solid #c9ccd2;
+    box-shadow: none;
+    break-inside: avoid;
+  }
+  .card.tbl {
+    break-inside: auto;
+  }
+  .row,
+  .data tr,
+  .card-h {
+    break-inside: avoid;
+  }
+  .card-h {
+    break-after: avoid;
+  }
+  /* 持倉：桌機的表格照欄位印 */
+  .row[role='row'] {
+    display: grid;
+    grid-template-columns: minmax(10rem, 1.25fr) 6.5rem 5rem minmax(6rem, 1.3fr) 4rem 6rem 0;
+    gap: 10px;
+    padding: 0 12px;
+    min-height: 2.75rem;
+  }
+  .mtd .row[role='row'] {
+    grid-template-columns: minmax(9.5rem, 1.25fr) 6.5rem 4.9rem 3.6rem minmax(5rem, 1.1fr) 3.9rem 5.9rem 0;
+  }
+  .row[role='row'] > :last-child {
+    visibility: hidden;
+  }
+  .in,
+  .cell {
+    min-height: 2.25rem;
+    font-size: inherit;
+  }
+  .row .cell {
+    border: 0;
+  }
+  .data .hide-m {
+    display: table-cell !important;
+  }
+  .data .act {
+    display: none;
+  }
+  .data :is(td, tbody th) {
+    height: 2.4rem;
+  }
+  .board > .a-alloc .alloc {
+    grid-auto-rows: auto;
+  }
+  .alloc li {
+    grid-template-columns: 7rem minmax(0, 1fr) 3.6rem 3.1rem 6.4rem;
+    gap: 8px;
+    padding: 0;
+    min-height: 2.5rem;
+  }
+  .alloc li .ruler {
+    grid-column: auto;
+    grid-row: auto;
+    margin-right: 12px;
+  }
+  .alloc li .gap {
+    display: block;
+  }
+  .heat {
+    grid-template-columns: 3rem repeat(12, minmax(0, 1fr)) 4.5rem;
+  }
+  .heat .h,
+  .heat .t {
+    display: block;
+  }
+  .heat .y {
+    grid-row: auto;
+  }
+  .heat .e small {
+    display: none;
+  }
+  .note.mo {
+    display: inline;
+    margin-left: 6px;
+  }
+  .assume {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 32px;
+  }
+  .assume > :not(.slider) {
+    grid-column: 1 / -1;
+  }
+}
