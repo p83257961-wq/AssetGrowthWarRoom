@@ -4,7 +4,7 @@ import { useApp } from '../ctx';
 import { BOOK, BOOK_LABEL } from '../config';
 import { orderedCategories, toTwd } from '../data/alloc';
 import { closedDay } from '../data/calc';
-import { isCashLike } from '../data/close';
+import { confirmed, isCashLike } from '../data/close';
 import { applyChange, type Books } from '../data/edit';
 import { bigChange, closedNote, matchLines, tellEntries, TOO_SOON, type Entry, type How } from '../data/entry';
 import { applyQuick, NOTHING, readQuick, type Answer, type Typed } from '../data/quick';
@@ -48,6 +48,8 @@ interface RowProps {
   paid: string;
   fx: number;
   first: boolean;
+  /** 從這一檔的「記買賣」來的：標出來 */
+  lit: boolean;
   /** 按過儲存了，這一列還沒選 */
   nag: boolean;
   type: (v: string) => void;
@@ -64,7 +66,7 @@ interface RowProps {
   aim?: { on: boolean; set: (v: boolean) => void };
 }
 /** 一項資產一列：名稱和現況在左，要打的在右；打了股數就在下面選買、賣、還是總數 */
-function Row({ x, e, raw, paid, fx, first, nag, type, pick, pay, day, at, setDay, shut, y, aim }: RowProps) {
+function Row({ x, e, raw, paid, fx, first, lit, nag, type, pick, pay, day, at, setDay, shut, y, aim }: RowProps) {
   const mask = useMask();
   const auto = isAuto(x);
   const unit = unitOf(x);
@@ -111,6 +113,7 @@ function Row({ x, e, raw, paid, fx, first, nag, type, pick, pay, day, at, setDay
     note =
       x.value > 0 ? (
         <>
+          {x.liveEst && '約 '}
           {mask(sharesText(x.liveQty as number))} {unit}，{mask(wan(toTwd(x, fx)))}
         </>
       ) : (
@@ -144,7 +147,7 @@ function Row({ x, e, raw, paid, fx, first, nag, type, pick, pay, day, at, setDay
     { v: 'total', label: `現在共 ${what}` },
   ];
   return (
-    <div className="upd-r">
+    <div className={cx('upd-r', lit && 'lit')}>
       <label htmlFor={`u-${x.id}`} className="grow">
         <b>{x.name || '未命名'}</b>
         <span className="note blk" id={`u-${x.id}h`}>
@@ -164,7 +167,13 @@ function Row({ x, e, raw, paid, fx, first, nag, type, pick, pay, day, at, setDay
           aria-label={`${x.name} ${auto ? `買賣幾${unit}` : isCashLike(x) ? '現在的餘額' : '現在的市值'}`}
           aria-describedby={`u-${x.id}h`}
           aria-invalid={!!e.bad}
-          placeholder={auto ? '例如 +10' : isCashLike(x) ? '餘額或 +3 萬' : '新的市值'}
+          placeholder={
+            auto
+              ? `例如 +${(x.liveQty ?? 0) > 0 && (x.liveQty as number) < 1 ? '0.01' : '10'}`
+              : isCashLike(x)
+                ? '餘額或 +3 萬'
+                : '新的市值'
+          }
           value={raw}
           onChange={(ev) => type(ev.target.value)}
         />
@@ -307,7 +316,9 @@ export default function QuickUpdate({
     const undo = edit((d) => {
       const n = apply(uid())(d);
       now = n.a.assets;
-      return n;
+      // 餘額沒填就是沒變；市值天天在動，沒填的還是上次那天的，不能一起算確認過。只列現金的那一種也不算
+      const whole = !cash && mine.every((x) => isCashLike(x) || !(x.value > 0) || changed.some((c) => c.x.id === x.id));
+      return whole ? { ...n, a: { ...n.a, refData: confirmed(n.a.refData) } } : n;
     });
     const other = ans.kind === 'swap' && q?.kind === 'trade' ? now.find((x) => x.id === ans.with) : undefined;
     const why = linked
@@ -338,6 +349,7 @@ export default function QuickUpdate({
       paid={t.paid[x.id] ?? ''}
       fx={m.fx}
       first={start === x.id}
+      lit={focus === x.id}
       nag={tick > 0 && !!entry(x.id).ask}
       type={(v) => type(x.id, v)}
       pick={(h) => put('how', x.id, h)}
@@ -364,6 +376,11 @@ export default function QuickUpdate({
     if (book.current) ro.observe(book.current);
     return () => ro.disconnect();
   }, []);
+
+  // 指定要記哪一檔的：捲到中間，十幾列裡一眼看得到
+  useEffect(() => {
+    if (focus) document.getElementById(`u-${focus}`)?.closest('.upd-r')?.scrollIntoView({ block: 'center' });
+  }, [focus]);
 
   /** 餘額 0 的收起來，要用再展開。打過字的一直看得到 */
   const idle = (x: Asset) => !x.value && !(t.text[x.id] ?? '').trim() && x.id !== start;
@@ -407,7 +424,7 @@ export default function QuickUpdate({
       title={`${cash ? '改餘額' : isLedger ? '記一筆' : '更新市值'}${BOOK === 'wife' ? `（${BOOK_LABEL.wife}）` : ''}`}
       desc={
         isLedger
-          ? `有存提款的帳戶，填新的餘額；有買賣的填股數：買 +10、賣 −10、賣光 0${byHand ? '；手動的填新的市值' : ''}。沒變的不用填。${KEYS_HINT}`
+          ? `有存提款的帳戶，填新的餘額；有買賣的填股數：買\u00a0+10、賣\u00a0−10、賣光\u00a00${byHand ? '；手動的填新的市值' : ''}。沒變的不用填。${KEYS_HINT}`
           : `只填有變的就好。也可以打加減，例如 20000−3500、+30000、12.5 萬。${KEYS_HINT}`
       }
       size={autos.length > 0 && mine.length > 0 ? 'full' : 'md'}
@@ -454,7 +471,7 @@ export default function QuickUpdate({
           <div className="ask" role="group" aria-label={`${what}的錢`}>
             <span>
               {mixed
-                ? `買賣${amid(what)}相抵，${spent > 0 ? '還要' : '多出'}`
+                ? `買賣${amid(what)}之後，${spent > 0 ? '還要' : '多出'}`
                 : spent > 0
                   ? `買${amid(what)}花了`
                   : `${gap(what)}賣了`}{' '}
@@ -506,7 +523,11 @@ export default function QuickUpdate({
                 <Unit>{mask(wan(total))}</Unit>
               </b>{' '}
               {/* 換幣別、四捨五入差的幾塊錢不用寫 */}
-              {Math.abs(total - m.total) >= 10 && <span>{mask(wanSigned(total - m.total))}</span>}
+              {Math.abs(total - m.total) >= 10 && (
+                <span className="plus">
+                  <Unit>{mask(wanSigned(total - m.total))}</Unit>
+                </span>
+              )}
               {past && Math.abs(total - m.total) >= 10 && <span className="note">含那天到現在的漲跌</span>}
             </div>
           </div>
@@ -558,8 +579,7 @@ export default function QuickUpdate({
         <button type="button" className="tip" onClick={() => open({ k: 'auto' })}>
           <RefreshCw size="1.125rem" />
           <span className="grow">
-            {autos.length > 0 && '還有 '}
-            {m.canAuto.length} 項可以自動更新市值，不用再自己填
+            <Zh>{`${autos.length > 0 ? '還有 ' : ''}${m.canAuto.length} 項可以自動更新市值，不用再自己填`}</Zh>
             <small>
               {m.canAuto
                 .slice(0, 5)

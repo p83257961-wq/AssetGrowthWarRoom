@@ -3,6 +3,7 @@ import { ChevronDown, RefreshCw } from 'lucide-react';
 import { useApp } from '../ctx';
 import { KEYS, ls } from '../config';
 import { toTwd } from '../data/alloc';
+import { typedAt } from '../data/close';
 import { saveAsset } from '../data/edit';
 import { saveVersion } from '../data/history';
 import { wan } from '../data/format';
@@ -31,12 +32,12 @@ export default function AutoSheet({ onClose }: { onClose: () => void }) {
   /** 自己勾過或取消過的；沒動過的看算出來的市值合不合理 */
   const [use, setUse] = useState<Record<string, boolean>>({});
   const [round, setRound] = useState(0);
-  const [seen] = useState(a.refData.valuesAt);
+  /** 每一項的市值是什麼時候填的：股數要用那天的價格去除 */
+  const [seen] = useState(() => new Map(list.map((x) => [x.id, typedAt(x, a.refData)])));
 
   useEffect(() => {
     if (demo) return;
     let live = true;
-    const at = seen ? seenAt(seen) : undefined;
     const put = (id: string, f: Found) => live && setGot((o) => ({ ...o, [id]: f }));
     setGot({});
     for (const x of list) {
@@ -45,7 +46,7 @@ export default function AutoSheet({ onClose }: { onClose: () => void }) {
             const f = pickFund(funds, x.currency);
             put(x.id, { q: f ? quoteOf(f) : null, funds, pick: f?.id });
           })
-        : getQuote({ ...x, liveCode: guessTicker(x) }, at).then((q) => put(x.id, { q }));
+        : getQuote({ ...x, liveCode: guessTicker(x) }, whenOf(seen.get(x.id))).then((q) => put(x.id, { q }));
       job.catch(() => put(x.id, { q: 'err' }));
     }
     return () => {
@@ -246,3 +247,4 @@ export default function AutoSheet({ onClose }: { onClose: () => void }) {
   );
 }
 const quoteOf = (f: Fund): Quote => ({ px: f.nav, prev: f.prev, day: f.day });
+const whenOf = (t = 0) => (t ? seenAt(t) : undefined);

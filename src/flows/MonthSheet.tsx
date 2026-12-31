@@ -3,7 +3,7 @@ import { ArrowLeftRight, ChevronLeft, ChevronRight, Pencil } from 'lucide-react'
 import { useApp } from '../ctx';
 import { snapDate, snapsByMonth } from '../data/alloc';
 import { IMPORTED, recordDay } from '../data/calc';
-import { addMonths, dateOf, gap, mdOf, monthName, pct, pctSigned, wan } from '../data/format';
+import { addMonths, dateOf, gap, mdOf, monthEnd, monthName, pct, pctSigned, wan } from '../data/format';
 import { dayText } from '../data/quotes';
 import { isAuto } from '../data/qty';
 import { EMERGENCY } from '../data/types';
@@ -19,7 +19,15 @@ interface Mover {
   twd: number;
 }
 /** 誰在漲跌：每一檔影響多少錢，大的在前面。幾乎沒動的收成一行，才不會整排都是 0 */
-function Movers({ list, rest = 0 }: { list: Mover[]; rest?: number }) {
+function Movers({
+  list,
+  rest = 0,
+  own,
+}: {
+  list: Mover[];
+  rest?: number;
+  /** 起點的總資產是自己填的（哪個月底） */ own?: string;
+}) {
   const quiet = list.filter((p) => Math.abs(p.twd) < 500);
   const shown = quiet.length > 2 ? list.filter((p) => !quiet.includes(p)) : list;
   const still = list.length - shown.length;
@@ -68,7 +76,7 @@ function Movers({ list, rest = 0 }: { list: Mover[]; rest?: number }) {
         {Math.abs(rest) >= 1000 && (
           <tr>
             <th scope="row" className="mut">
-              其他：股息、手續費、手動改的市值
+              {own ? `對不上的：${own}是你自己填的總額` : '其他：股息、手續費、手動改的市值'}
             </th>
             {priced && <td />}
             <td>
@@ -187,6 +195,16 @@ function Categories({ here, there, now }: { here: Split; there?: Split; now: boo
   );
 }
 
+/** 「甲基金 12/18，乙基金、丙基金 12/30」：同一天的寫在一起 */
+const byDay = (l: { name: string; day: string }[]) =>
+  [...new Set(l.map((x) => x.day))]
+    .sort()
+    .map((d) => {
+      const names = l.filter((x) => x.day === d).map((x) => x.name);
+      return `${names.join('、')}\u00a0${dayText(d)}`;
+    })
+    .join('，');
+
 /** 某一個月的摘要：有多少、誰在漲跌、各類別差多少。要改才進到表單 */
 export default function MonthSheet({ month, onClose }: { month: string; onClose: () => void }) {
   const { g, a, m, setA, act, open } = useApp();
@@ -208,7 +226,10 @@ export default function MonthSheet({ month, onClose }: { month: string; onClose:
   const early = now ? g.records.find((r) => r.month === mo) : undefined;
   const snaps = snapsByMonth(a.snapshots, g.records);
   const snap = snaps.get(mo);
-  const before = snaps.get(addMonths(mo, -1));
+  const last = snaps.get(addMonths(mo, -1));
+  /** 上個月那份占比，要和上個月的月結是同一個總額，才能拿來比；不是同一天的，差的那些會被當成漲跌 */
+  const base = m.series.find((r) => r.month === addMonths(mo, -1));
+  const before = last && base && Math.abs(last.totalValue - base.totalAssets) > base.totalAssets * 0.01 ? null : last;
   // 還沒過完的看現在的，不看月中留的那一份
   const here: Split = now
     ? m.groups.map((x) => ({ category: x.category, value: x.twd }))
@@ -246,20 +267,25 @@ export default function MonthSheet({ month, onClose }: { month: string; onClose:
     : row?.rough?.length
       ? roughText(row.rough)
       : row?.est
-        ? '月底的價格還沒公布完，先用暫估的。到齊就會自動結好'
+        ? '月底的價格還沒公布完，先用暫估的，到齊會自動更新'
         : row?.auto
           ? '自動月結'
           : !row && snap && '還沒月結';
-  /** 查不到月底那天的淨值、用別天代替的：要寫出來，不然以為是月底的 */
-  const near = now
-    ? m.autos
-        .filter((x) => x.liveBase?.month === addMonths(m.cur, -1) && x.liveBase.near)
-        .map((x) => `${gap(x.name)}用 ${dayText(x.liveBase!.near!)} 的淨值`)
-    : row?.est
-      ? a.assets
-          .filter((x) => isAuto(x) && x.liveBase?.month === mo && x.liveBase.near)
-          .map((x) => `${gap(x.name)}用 ${dayText(x.liveBase!.near!)} 的淨值`)
-      : [];
+  /** 查不到月底那天的淨值、用別天代替的：要寫出來，不然以為是月底的。start＝這個月從哪天算起，end＝月底用哪天的 */
+  const nearIn = (month: string) =>
+    a.assets.flatMap((x) =>
+      isAuto(x) && x.liveBase?.month === month && x.liveBase.near ? [{ name: x.name, day: x.liveBase.near }] : []
+    );
+  const start = now
+    ? nearIn(addMonths(m.cur, -1))
+    : (row?.parts ?? []).flatMap((p) => (p.from ? [{ name: p.name, day: p.from }] : []));
+  const near = [
+    { list: start, day: monthEnd(addMonths(mo, -1)) },
+    { list: !now && row?.est ? nearIn(mo) : [], day: monthEnd(mo) },
+  ].filter((x) => x.list.length > 0);
+  /** 起點那個月底的總資產是他自己填的，不是用股數算的：每一檔加起來本來就會差一點 */
+  const from = g.records.find((r) => r.month === prev?.month);
+  const own = from && !from.fill && !from.auto && prev ? `${monthName(prev.month, y)}底` : undefined;
   const drop = () =>
     toast(
       `已刪除 ${monthName(mo, y)}的類別占比`,
@@ -384,15 +410,15 @@ export default function MonthSheet({ month, onClose }: { month: string; onClose:
       )}
       {early && (
         <p className="note">
-          {mdOf(dateOf(recordDay(early)))} 先記過一次{m.autos.length ? '，月底之後會自動補到最後一天' : ''}。
+          {mdOf(dateOf(recordDay(early)))} 先記過一次{m.autos.length ? '，月底的價格到齊會自動更新' : ''}。
         </p>
       )}
-      {near.length > 0 && (
-        <p className="note">
-          <Zh>{`${now ? '起點' : '月底'}查不到那天的淨值，${near.join('、')}代替。`}</Zh>
+      {near.map(({ list, day }) => (
+        <p className="note" key={mdOf(day)}>
+          <Zh>{`${list.length} 檔基金查不到 ${mdOf(day)} 的淨值，改用最接近的：${byDay(list)}。`}</Zh>
         </p>
-      )}
-      {movers && <Movers list={movers} rest={rest} />}
+      ))}
+      {movers && <Movers list={movers} rest={rest} own={own} />}
       {now && !movers && m.autos.length > 0 && <p className="note">下個月起，這裡會列出每一檔讓你賺或賠多少。</p>}
       {(!now || !movers) && here.length > 0 && (
         <>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { acctName } from '../data/close';
 import { ASK, type Need } from '../data/money';
 import type { Answer } from '../data/quick';
 import type { Asset } from '../data/types';
@@ -130,7 +131,7 @@ export function MoneyQuestion({
     ) : trade ? (
       <>
         {mixed
-          ? `買賣${amid(what)}相抵，${more ? '還要' : '多出'}`
+          ? `買賣${amid(what)}之後，${more ? '還要' : '多出'}`
           : more
             ? `買${amid(what)}花了`
             : gone
@@ -171,7 +172,7 @@ export function MoneyQuestion({
             {!trade && <option value="">{done ? '已經改好了' : '請選一項'}</option>}
             {list.map((x) => (
               <option key={x.id} value={x.id}>
-                {x.name}（{mask(native(x.value, x.currency))}）
+                {acctName(x)}（{mask(native(x.value, x.currency))}）
               </option>
             ))}
           </select>

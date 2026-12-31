@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check as CheckIcon, Copy, Lock, LockOpen, X } from 'lucide-react';
 import { useApp } from '../ctx';
-import { joinOrders, makePlan, orderOf, type PlanMode, type PlanResult, type PlanTrade } from '../data/plan';
+import { joinOrders, makePlan, orderOf, type PlanMode, type PlanResult, type PlanTrade, usdShort } from '../data/plan';
 import { deviationLabel, deviationLevel } from '../data/alloc';
 import { isCashLike } from '../data/close';
 import { sharesText } from '../data/quotes';
 import { unitOf } from '../data/ticker';
 import { CASH, EMERGENCY, type Asset, type Order } from '../data/types';
-import { amountText, gap, mdOf, native, parseAmount, pct, wan } from '../data/format';
+import { amountText, dateOf, gap, mdOf, native, parseAmount, pct, wan } from '../data/format';
 import { AmountField, Check, Later, Seg, Sheet, Unit, Zh, choose, cx, glide, toast } from '../ui/kit';
 import { useMask } from '../ui/prefs';
 import DoneSheet from './DoneSheet';
@@ -207,6 +207,8 @@ export function PlanPanel({
     onDone?.();
   };
   const real = r?.trades.some((t) => !isCashLike(t.asset));
+  /** 賣台股、買美股，帳上又沒有美元：錢要先換過去 */
+  const short = r ? usdShort(r, a.assets) : 0;
   const touched = !!want || [mode, raw, full, lock].some((x, i) => x !== begin[i]);
   return (
     <div className="stack plan" ref={root}>
@@ -299,7 +301,7 @@ export function PlanPanel({
               <div className="warnbox">
                 {mode === 'withdraw' ? '最多只能拿' : '最多只能買'} {mask(wan(amount - r.shortfall))}，還少{' '}
                 {mask(wan(r.shortfall))}
-                {lock.length || limited.length ? '。放開幾項不動的再試' : ''}。
+                {lock.length || limited.length ? '。打開幾個鎖頭，或放寬賣出上限，再試一次' : ''}。
               </div>
             )}
             {r.belowTarget.length > 0 && (
@@ -315,6 +317,11 @@ export function PlanPanel({
                 {pct(r.before)} → {pct(r.after)}
               </b>
               <span className={cx('tag', deviationLevel(r.after))}>{deviationLabel[deviationLevel(r.after)]}</span>
+              {short >= 100 && (
+                <span className="line">
+                  美元不夠，要先換約 {mask(native(Math.ceil(short / 100) * 100, 'USD'))}（{mask(wan(short * m.fx))}）
+                </span>
+              )}
             </div>
             {r.stillOverCap.length > 0 && (
               <div className="warnbox">
@@ -329,7 +336,7 @@ export function PlanPanel({
               </button>
               {real && (
                 <button className="btn grow" onClick={() => setDone(orderOf(r, mode, amount))}>
-                  已經成交
+                  成交了
                 </button>
               )}
               {real ? (
@@ -389,7 +396,7 @@ export function PlanPanel({
       )}
       <p className="note">
         <Zh>
-          {`${r && r.trades.length > 0 ? '不想動的按鎖頭，會重新算；只影響這次。' : ''}股數照最近的收盤價算，沒有計入稅和手續費。依你設的目標占比計算，不是投資建議。`}
+          {`${r && r.trades.length > 0 ? '不想動的按鎖頭，會重新算；只影響這次。' : ''}${m.autos.length ? '股數照最近的收盤價算' : m.stuck ? `照 ${mdOf(dateOf(m.stuck.day))} 填的市值算` : '照你填的市值算'}，沒有計入稅和手續費。依你設的目標占比計算，不是投資建議。`}
         </Zh>
       </p>
       {/* 一打開就有的那份不唸，他動過才唸 */}

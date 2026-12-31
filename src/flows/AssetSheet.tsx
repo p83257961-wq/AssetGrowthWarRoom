@@ -3,6 +3,7 @@ import { ChevronDown, History, Pencil, Trash2 } from 'lucide-react';
 import { useApp } from '../ctx';
 import { defaultCurrency, orderedCategories } from '../data/alloc';
 import { dcaNext } from '../data/auto';
+import { typedAt } from '../data/close';
 import { removeAsset, saveAsset } from '../data/edit';
 import {
   addDays,
@@ -84,7 +85,8 @@ export default function AssetSheet({
   // 打開時的樣子要留著：存檔時只送出真的改過的欄位，別台裝置同時改的才不會被蓋掉
   const [old, setOld] = useState(() => a.assets.find((x) => x.id === id));
   const [doubt] = useState(() => odd.find((x) => x.id === id && x.from === (old?.livePx ?? 0)));
-  const [seen] = useState(a.refData.valuesAt);
+  /** 現在的市值是什麼時候填的 */
+  const [seen] = useState(() => (old ? typedAt(old, a.refData) : 0));
   const cats = [
     ...new Set([...orderedCategories(a.assets, a.categoryOrder), ...a.categoryOrder, ...DEFAULT_CATEGORIES]),
   ];
@@ -262,6 +264,9 @@ export default function AssetSheet({
   };
   const usd = d.cur === 'USD';
   const priced = !px ? '' : hand ? '你填的' : `${dayText(px.day)} ${k.fund ? '淨值' : '收盤'}`;
+  /** 查無此檔：寫在代號那一格，不是股數底下 */
+  const noSuch = k.using && !k.fund && !!k.market && !px && quote === null;
+  const wrongCode = noSuch || (!k.market && d.code.trim() !== '');
   const quantity = k.using ? (
     <AmountField
       label={`${k.unit}數`}
@@ -286,7 +291,13 @@ export default function AssetSheet({
             )
           : undefined
       }
-      hint={px ? `${usd ? 'US$' : 'NT$'} ${priceText(px.px)}（${priced}）` : whyNoPrice(d, k, quote, funds)}
+      hint={
+        px
+          ? `${usd ? 'US$' : 'NT$'} ${priceText(px.px)}（${priced}）`
+          : noSuch
+            ? undefined
+            : whyNoPrice(d, k, quote, funds)
+      }
     />
   ) : (
     <AmountField
@@ -414,8 +425,8 @@ export default function AssetSheet({
       {needCode && (
         <Field
           label="代號"
-          bad={!k.market && d.code.trim() !== ''}
-          hint={!k.market && d.code.trim() !== '' ? '代號看不懂，寫法像 VTI、2330' : undefined}
+          bad={wrongCode}
+          hint={noSuch ? `找不到 ${k.ticker}，檢查一下代號` : wrongCode ? '代號看不懂，寫法像 VTI、2330' : undefined}
         >
           {(i, h) => (
             <input
@@ -426,7 +437,7 @@ export default function AssetSheet({
               autoCapitalize="characters"
               autoComplete="off"
               aria-describedby={h}
-              aria-invalid={!k.market && d.code.trim() !== ''}
+              aria-invalid={wrongCode}
               placeholder={k.byName || (usd ? '例如 VTI' : '例如 0050')}
               onChange={(e) => set({ code: e.target.value })}
             />
@@ -719,7 +730,7 @@ export default function AssetSheet({
         {brief ? (
           <>
             <p className="note">
-              <Zh>{`這裡只記帳，扣款還是${k.fund ? '基金平台' : '券商'}在做。每個月到了那天，隔天自動加${k.unit}數，照收盤價估；遇到假日算下一個交易日。`}</Zh>
+              <Zh>{`這裡只記帳，扣款還是${k.fund ? '基金平台' : '券商'}在做。每個月到了那天，隔天自動加${k.unit}數，照收盤價估；那天放假就算下一個交易日。`}</Zh>
             </p>
             {plan}
             <button type="button" className="btn quiet flush" onClick={() => setBrief(false)}>

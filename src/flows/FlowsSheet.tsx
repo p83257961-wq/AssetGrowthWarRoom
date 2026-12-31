@@ -3,12 +3,13 @@ import { ArrowLeftRight, ChevronDown, ChevronRight, History, X } from 'lucide-re
 import { useApp } from '../ctx';
 import { toTwd } from '../data/alloc';
 import { closedDay } from '../data/calc';
-import { isCashLike, mainCash } from '../data/close';
+import { acctName, isCashLike, mainCash, typedAt } from '../data/close';
 import { addFlow, closedInto } from '../data/edit';
 import { closedNote, TOO_SOON } from '../data/entry';
-import { dayOf, isDay, monthName, native, parseAmount, secret, today, wan, ymdOf } from '../data/format';
+import { dayOf, isDay, mdOf, monthName, native, parseAmount, secret, today, wan, ymdOf } from '../data/format';
 import { withGone } from '../data/fuse';
 import { hostOf, soldGains } from '../data/ops';
+import { paidFrom } from '../data/trades';
 import { signedFlow } from '../data/quick';
 import { priceText, sharesText } from '../data/quotes';
 import { unitOf } from '../data/ticker';
@@ -64,9 +65,11 @@ function Flows({ onTrades, onClose }: { onTrades: (id?: string) => void; onClose
   const accounts = a.assets.filter(isCashLike);
   const enough = (id?: string) => accounts.some((x) => x.id === id && toTwd(x, m.fx) >= (n ?? 0));
   const main = mainCash(a.assets)?.id ?? '';
-  const touchedDay = a.refData.handAt ? dayOf(new Date(a.refData.handAt)) : '';
-  // 補記以前的，帳戶餘額多半早就改過了
-  const done = date < today() && date <= touchedDay;
+  /** 主要那個帳戶的餘額是哪一天填的 */
+  const seen = accounts.find((x) => x.id === main);
+  const seenAt = seen ? typedAt(seen, a.refData) : 0;
+  // 補記更早以前的，那時候填的餘額多半已經含這一筆了
+  const done = !!seenAt && date < today() && date <= dayOf(new Date(seenAt));
   const payer = enough(main) ? main : (accounts.find((x) => enough(x.id))?.id ?? main);
   const acct = where ?? (done ? '' : dir === 'in' ? main : payer);
   const short = dir === 'out' && acct !== '' && !enough(acct);
@@ -231,7 +234,13 @@ function Flows({ onTrades, onClose }: { onTrades: (id?: string) => void; onClose
           {accounts.length > 0 && (
             <Field
               label={dir === 'in' ? '放進哪個帳戶' : '從哪個帳戶拿'}
-              hint={acct ? '餘額會一起改' : '只記這筆，餘額不動'}
+              hint={
+                acct
+                  ? '餘額會一起改'
+                  : done && where === null
+                    ? `餘額是 ${mdOf(new Date(seenAt))} 填的，應該已經含這筆。還沒含的話，選一個帳戶`
+                    : '只記這筆，餘額不動'
+              }
             >
               {(id, h) => (
                 <select
@@ -243,7 +252,7 @@ function Flows({ onTrades, onClose }: { onTrades: (id?: string) => void; onClose
                 >
                   {accounts.map((x) => (
                     <option key={x.id} value={x.id}>
-                      {x.name}（{mask(native(x.value, x.currency))}）
+                      {acctName(x)}（{mask(native(x.value, x.currency))}）
                     </option>
                   ))}
                   <option value="">餘額已經改好了</option>
@@ -401,6 +410,8 @@ function Trades({
                         </>
                       )}
                       {t.auto && `${t.qty ? '，' : ''}定期定額`}
+                      {paidFrom(g, t) === 'flow' &&
+                        `${t.qty || t.auto ? '，' : ''}${t.twd > 0 ? '外面的錢' : '拿出去用了'}`}
                     </small>
                   </span>
                   <span className="r">
