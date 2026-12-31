@@ -33,6 +33,10 @@
   .deck-in {
     min-height: 34rem;
   }
+  /* 讀數有的一行、有的兩行：位置先留好，換頁時期間的按鈕和圖都在同一個高度 */
+  .deck :is(.cap-row:has(> .seg), .bar-h) {
+    min-height: 3.125rem;
+  }
 }
 @media (min-width: 40em) and (max-width: 82.5em) {
   /* 假設：滑桿排兩欄 */
