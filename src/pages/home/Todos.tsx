@@ -8,7 +8,8 @@ import { EMERGENCY } from '../../data/types';
 import { Zh, cx, toast } from '../../ui/kit';
 import { setPrefs, useMask } from '../../ui/prefs';
 
-const URGENT = { act: '要緊：', watch: '留意：', info: '' } as const;
+/** 圓點的意思。要緊的直接寫在標題後面，不只靠顏色 */
+const URGENT = { act: '', watch: '留意：', info: '' } as const;
 /** 一次大概列幾件，其他的收起來 */
 const FEW = 5;
 
@@ -90,7 +91,7 @@ function Item({ t }: { t: Todo }) {
   const two = !!t.skip && !quiet;
   const cta = t.cta && (
     <button
-      className="btn sm"
+      className={cx('btn sm', t.main && 'primary')}
       aria-disabled={t.action === 'quotes' && quoting}
       onClick={() => !(t.action === 'quotes' && quoting) && run(t)}
     >
@@ -111,6 +112,11 @@ function Item({ t }: { t: Todo }) {
         <span className="sr">{URGENT[t.level]}</span>
         <b>
           <Zh>{unwrap(t.title, mask)}</Zh>
+          {t.level === 'act' && (
+            <small className="now-t">
+              <span className="sr">，</span>要緊
+            </small>
+          )}
         </b>
         {t.detail && (
           <span className="note">
@@ -160,7 +166,7 @@ export default function Todos() {
   const three = open5 ? rest : rest.slice(0, Math.max(0, FEW - one.length - two.length));
   const more = m.todos.length - one.length - two.length - three.length;
   return (
-    <section className="card a-todo" id="todo" aria-labelledby="todo-h">
+    <section className="card a-todo" id="todo" data-all={all || undefined} aria-labelledby="todo-h">
       <div className="card-h">
         <h2 id="todo-h">要處理的事</h2>
         {m.count > 0 && (
@@ -191,7 +197,10 @@ export default function Todos() {
             ))}
           </ul>
           {tilt.length > 1 && (
-            <button className="btn primary" onClick={() => open({ k: 'plan', mode: 'rebalance' })}>
+            <button
+              className={cx('btn', !one.some((t) => t.main) && 'primary')}
+              onClick={() => open({ k: 'plan', mode: 'rebalance' })}
+            >
               全部一起試算
             </button>
           )}
