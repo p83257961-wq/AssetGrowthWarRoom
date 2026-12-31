@@ -1,62 +1,61 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ChartNoAxesCombined, Ellipsis, Eye, EyeOff, House, PencilLine, PieChart, Telescope } from 'lucide-react';
-import { BOOK, BOOK_LABEL, DEMO, KEYS, ls, openBook, type Book } from './config';
+import {
+  lazy,
+  Suspense,
+  type ComponentProps,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { ChartNoAxesCombined, Ellipsis, Eye, EyeOff, House, PencilLine, PieChart, Plus, Telescope } from 'lucide-react';
+import { alloc, book, changeBook, connectCloud, growth, listen, retrySync, settle, syncStatus } from './books';
+import { BOOK, BOOK_LABEL, DEMO, KEYS, OTHER_BOOK, OTHER_META, ls, type Book } from './config';
 import { Ctx, type AppCtx, type SheetState, type Tab } from './ctx';
-import { firebasePort } from './data/cloud';
-import { createAlloc, createGrowth } from './data/docs';
-import { buildSnapshot, upsertSnapshot } from './data/alloc';
-import { buildModel } from './data/model';
-import { addMonths, dayOf, monthEnd, monthOf } from './data/format';
-import { touched } from './data/close';
-import { applyQuotes, closeOn, getQuotes, isAuto, type OddPrice, type Quote } from './data/quotes';
-import { addBuys, addFlows, autoClose, closingAssets, findBuys } from './data/auto';
-import { normalizeRecords } from './data/calc';
-import type { Asset } from './data/types';
-import { saveDaily, saveVersion } from './data/history';
+import { dayOf } from './data/format';
+import { saveVersion } from './data/history';
+import { buildModel, type Seen } from './data/model';
+import { unsentIn } from './data/store';
 import { backupJson } from './data/transfer';
-import type { SyncStatus } from './data/store';
-import { ConfirmHost, Seg, Toasts, cx, toast } from './ui/kit';
-import { PrivacyCtx, setPrefs, usePrefs } from './ui/prefs';
-import Home from './pages/Home';
-import { SYNC_TEXT } from './flows/MoreSheet';
-import MoreSheet from './flows/MoreSheet';
-import QuickUpdate from './flows/QuickUpdate';
-import PlannerSheet from './flows/Planner';
-import RecordSheet from './flows/RecordSheet';
+import type { Clash } from './data/types';
 import AssetSheet from './flows/AssetSheet';
 import AutoSheet from './flows/AutoSheet';
-import SnapSheet from './flows/SnapSheet';
-import { FlowsSheet, FxSheet, GoalSheet } from './flows/SmallSheets';
-
-/** 股價多久檢查一次：來源每天更新兩次，常開網頁也不用一直抓 */
-const QUOTE_EVERY = 2 * 36e5;
-const quoteDue = () => Date.now() - (Number(ls.get(KEYS.quoteAt)) || 0) > QUOTE_EVERY;
+import CountsSheet from './flows/CountsSheet';
+import FlowsSheet from './flows/FlowsSheet';
+import MonthSheet, { DaySheet } from './flows/MonthSheet';
+import MoreSheet, { FULL_TEXT, SYNC_TEXT } from './flows/MoreSheet';
+import { DcaSheet, OrderSheet } from './flows/Lists';
+import PlannerSheet from './flows/Planner';
+import QuickUpdate from './flows/QuickUpdate';
+import RecordSheet from './flows/RecordSheet';
+import { DividendSheet, FxSheet, GoalSheet } from './flows/SmallSheets';
+import TargetsSheet from './flows/TargetsSheet';
+import Home from './pages/Home';
+import {
+  ConfirmHost,
+  Depth,
+  Later,
+  NumKeys,
+  Say,
+  Seg,
+  Skeleton,
+  Toasts,
+  cx,
+  halfDone,
+  keepFocus,
+  setAway,
+  toast,
+  wasQuit,
+} from './ui/kit';
+import { Blank, Mark } from './ui/mark';
+import { PrivacyCtx, choseGain, noteCategories, setPrefs, usePrefs } from './ui/prefs';
+import { useAutomation } from './useAutomation';
 
 const Alloc = lazy(() => import('./pages/Alloc'));
 const Perf = lazy(() => import('./pages/Perf'));
 const Future = lazy(() => import('./pages/Future'));
-
-const growth = createGrowth();
-const alloc = createAlloc();
-/** 連上雲端；SDK 下載失敗時可以重來 */
-async function connectCloud() {
-  try {
-    const p = await firebasePort();
-    growth.connect(p);
-    alloc.connect(p);
-  } catch {
-    growth.fail();
-    alloc.fail();
-  }
-}
-const retrySync = () => {
-  if (growth.connected) {
-    growth.sync();
-    alloc.sync();
-  } else void connectCloud();
-};
-const settle = () => Promise.all([growth.settle(), alloc.settle()]);
-const changeBook = (b: Book) => void settle().then(() => openBook(b));
 
 const TABS: { k: Tab; label: string; icon: typeof House }[] = [
   { k: 'home', label: '總覽', icon: House },
@@ -68,7 +67,53 @@ const tabFromUrl = (): Tab => {
   const h = location.hash.slice(1);
   return TABS.some((t) => t.k === h) ? (h as Tab) : 'home';
 };
-const worst = (a: SyncStatus, b: SyncStatus): SyncStatus => (['denied', 'error', 'offline', 'connecting', 'saving', 'synced', 'demo'] as const).find((s) => s === a || s === b) as SyncStatus;
+
+/** 之前哪一天、看到多少。同一天裡一直更新，隔天打開就和它比 */
+interface Visits {
+  last: Seen | null;
+  now: Seen | null;
+}
+/** 開著的表單，一張疊一張。關掉最上面那張，就回到原本那張、原本的位置 */
+interface Layer {
+  id: number;
+  s: SheetState;
+}
+let layerNo = 0;
+function useSheets() {
+  const [stack, setStack] = useState<Layer[]>([]);
+  /** 已經開著的同一種就回到那一張（內容不同就換掉），不同的疊上去 */
+  const open = useCallback(
+    (s: SheetState | null) =>
+      setStack((l) => {
+        if (!s) return [];
+        const i = l.findIndex((x) => x.s.k === s.k);
+        // 沒有特別指定要看什麼，就回到開著的那張，填到一半的都還在
+        if (i >= 0 && (Object.keys(s).length === 1 || JSON.stringify(l[i].s) === JSON.stringify(s)))
+          return l.slice(0, i + 1);
+        return [...(i < 0 ? l : l.slice(0, i)), { id: ++layerNo, s }];
+      }),
+    []
+  );
+  const close = useCallback((id: number) => {
+    const saved = !wasQuit();
+    setStack((l) => {
+      let i = Math.max(
+        0,
+        l.findIndex((x) => x.id === id)
+      );
+      // 存好了：下面那幾張沒有打到一半的，就一起關
+      while (saved && i > 0 && !halfDone(l[i - 1].id)) i--;
+      return l.slice(0, i);
+    });
+  }, []);
+  return { stack, open, close };
+}
+
+const visits = (): Visits => {
+  const v = ls.json<Visits>(KEYS.seen);
+  if (!v?.now) return { last: null, now: null };
+  return v.now.day < dayOf(new Date()) ? { last: v.now, now: null } : v;
+};
 
 function useClock() {
   // 跨日、或從背景切回來時更新「今天」
@@ -85,23 +130,10 @@ function useClock() {
   return now;
 }
 
-export default function App({ signOut }: { signOut: () => void }) {
-  const g = useSyncExternalStore(growth.subscribe, growth.get);
-  const a = useSyncExternalStore(alloc.subscribe, alloc.get);
-  const sync = useSyncExternalStore((f) => { const x = growth.subscribe(f), y = alloc.subscribe(f); return () => { x(); y(); }; }, () => worst(growth.status, alloc.status));
-  const hydrated = useSyncExternalStore((f) => { const x = growth.subscribe(f), y = alloc.subscribe(f); return () => { x(); y(); }; }, () => growth.hydrated && alloc.hydrated);
-  const prefs = usePrefs();
-  const now = useClock();
-  const [tab, setTab] = useState<Tab>(tabFromUrl);
-  const [sheet, setSheet] = useState<SheetState | null>(null);
+/** 開機：示範模式放範例，不然就連雲端。回傳等了多久還沒連上 */
+function useBoot(): boolean {
   const [waited, setWaited] = useState(false);
-  const [lastBackup, setLastBackup] = useState(() => Number(ls.get(KEYS.lastBackup)) || 0);
-  const [quoting, setQuoting] = useState(false);
-  const [odd, setOdd] = useState<OddPrice[]>([]);
-  const [hidden, setHidden] = useState<string[]>(() => ls.json<string[]>(KEYS.snooze) ?? []);
   const booted = useRef(false);
-
-  /* 啟動 */
   useEffect(() => {
     if (booted.current) return;
     booted.current = true;
@@ -112,9 +144,8 @@ export default function App({ signOut }: { signOut: () => void }) {
         alloc.set(d.alloc);
         growth.hydrated = alloc.hydrated = true;
         growth.status = alloc.status = 'demo';
-        growth.set((s) => ({ goalValue: s.goalValue + 0 }));
+        growth.set((s) => ({ prefs: { ...s.prefs } }));
         setWaited(true);
-        setLastBackup(Date.now());
       });
       return;
     }
@@ -124,7 +155,6 @@ export default function App({ signOut }: { signOut: () => void }) {
     const id = setTimeout(() => setWaited(true), 5000);
     return () => clearTimeout(id);
   }, []);
-
   /* 離開畫面前把還沒送出的送出；恢復連線時重試 */
   useEffect(() => {
     const flush = () => {
@@ -141,203 +171,391 @@ export default function App({ signOut }: { signOut: () => void }) {
       removeEventListener('online', retrySync);
     };
   }, []);
+  return waited;
+}
 
+/** 目前在哪一頁。網址跟著變，手機往回滑就是上一頁 */
+function useTab(onLeave: () => void) {
+  const [tab, setTab] = useState<Tab>(tabFromUrl);
+  const [spot, setSpot] = useState('');
+  const leave = useRef(onLeave);
+  leave.current = onLeave;
   useEffect(() => {
-    const f = () => setTab(tabFromUrl());
+    const f = () => {
+      setTab((was) => {
+        const now = tabFromUrl();
+        // 用上一頁、下一頁換過來的，從頭看起
+        if (now !== was) setSpot('');
+        return now;
+      });
+      leave.current();
+    };
     addEventListener('hashchange', f);
     return () => removeEventListener('hashchange', f);
   }, []);
-  const go = useCallback((t: Tab) => {
+  const go = useCallback((t: Tab, at = '') => {
     if (t !== tabFromUrl()) location.hash = t === 'home' ? '' : t;
     setTab(t);
+    setSpot(at);
     scrollTo({ top: 0 });
   }, []);
-
-  const refreshFx = useCallback(async (force = false) => {
-    try {
-      const r = await fetch('https://open.er-api.com/v6/latest/USD', { cache: force ? 'reload' : 'default' });
-      const d = await r.json();
-      const v = Math.round(Number(d?.rates?.TWD) * 100) / 100;
-      if (!(v > 10 && v < 100)) return null;
-      alloc.set((s) => (s.refData.usdToTwd === v && !force ? { refData: { ...s.refData, fxAt: Date.now() } } : { refData: { ...s.refData, usdToTwd: v, fxAt: Date.now() } }));
-      return v;
-    } catch {
-      return null;
-    }
-  }, []);
-
-  /** 抓最新價格，順便把到期的定期定額、月底快照、上個月月結一起做完 */
-  const pullQuotes = useCallback(async () => {
-    const start = alloc.get();
-    const list = start.assets.filter(isAuto);
-    if (DEMO || !list.length) return [];
-    // 還沒做完的月底快照；上次斷線沒做成，這次補
-    const job = ls.json<{ day: string; assets: Asset[] }>(KEYS.closing);
-    const closing = job && addMonths(job.day.slice(0, 7), 1) === monthOf(new Date()) ? job : null;
-    setQuoting(true);
-    try {
-      const raw = await getQuotes(list, closing ? closeOn(closing.day) : undefined);
-      const got = new Map([...raw].filter((x): x is [string, Quote] => !!x[1] && x[1] !== 'err'));
-      const failed = list.filter((x) => !got.has(x.id)).map((x) => x.name);
-      if (!got.size) return failed;
-      const buys = await findBuys(start.assets, start.refData.usdToTwd, new Date());
-      ls.set(KEYS.quoteAt, String(Date.now()));
-
-      // 從這裡開始一次做完，抓價格的時候使用者改了什麼都還在
-      const s = alloc.get();
-      const r = applyQuotes(s.assets, got);
-      setOdd(r.odd);
-      const assets = addBuys(r.assets, buys);
-      const old = s.snapshots.find((x) => x.monthKey === monthOf(new Date()));
-      const snap =
-        closing && old && ![...raw.values()].includes('err')
-          ? buildSnapshot(closingAssets(closing.assets, got, buys, closing.day), { ...s.refData, valuesAt: new Date(`${closing.day}T23:59:00`).getTime() }, new Date(old.date), old.id)
-          : null;
-      const moved = r.changed || assets !== r.assets;
-      if (moved || snap) alloc.set({ ...(moved ? { assets, refData: touched(s.refData) } : {}), ...(snap ? { snapshots: upsertSnapshot(s.snapshots, snap) } : {}) });
-      if (buys.length) growth.set((g) => ({ flows: addFlows(g.flows, buys) }));
-      const row = snap ? autoClose(growth.get(), alloc.get(), new Date()) : null;
-      if (row) growth.set((g) => ({ records: normalizeRecords([...g.records, row]) }));
-      if (snap) ls.del(KEYS.closing);
-
-      const bought = [...new Set(buys.filter((x) => x.flow).map((x) => s.assets.find((y) => y.id === x.id)?.name ?? ''))].filter(Boolean);
-      const did = [bought.length && `已記入定期定額：${bought.slice(0, 3).join('、')}${bought.length > 3 ? ` 等 ${bought.length} 檔` : ''}`, row && `${Number(row.month.slice(5))} 月已自動月結`].filter(Boolean).join('，');
-      if (did) toast(did, () => setSheet(row ? { k: 'record', month: row.month } : { k: 'flows' }), '看一下');
-      return failed;
-    } finally {
-      setQuoting(false);
-    }
-  }, []);
-
-  /* 雲端資料到齊後，每天做一次的事 */
-  const daily = useRef('');
+  // 按下去分頁先亮，內容隨後就到，手機上不會卡一下
+  const shown = useDeferredValue(tab);
+  const label = TABS.find((t) => t.k === shown)?.label ?? '';
+  const main = useRef<HTMLElement>(null);
+  const seen = useRef(shown);
   useEffect(() => {
-    if (!hydrated || DEMO) return;
-    const key = now.toDateString();
-    if (daily.current === key) return;
-    daily.current = key;
-    const s = alloc.get();
-    saveDaily(growth.get(), s);
-    // 每個月第一次打開就留一張快照（舊版只有剛好 1 號打開才會拍）。此時市值還沒更新，等於上個月底的狀態
-    const first = s.assets.length > 0 && !s.snapshots.some((x) => x.monthKey === monthOf(now));
-    if (first)
-      alloc.set((o) => ({ snapshots: upsertSnapshot(o.snapshots, buildSnapshot(o.assets, o.refData, now)) }));
-    if (s.assets.some((x) => x.currency === 'USD') && s.refData.fxAuto !== false && now.getTime() - (s.refData.fxAt ?? 0) > 12 * 36e5) void refreshFx();
-    // 快照先留下新價格進來之前的樣子，再用月底那天的收盤價拍準
-    if (first && s.assets.some(isAuto)) ls.set(KEYS.closing, JSON.stringify({ day: dayOf(monthEnd(addMonths(monthOf(now), -1))), assets: s.assets }));
-    if (first || quoteDue()) void pullQuotes();
-  }, [hydrated, now, refreshFx, pullQuotes]);
+    document.title = `${label}｜資產成長戰情室`;
+    // 換頁後焦點移到新的一頁開頭，螢幕閱讀器才知道換了。直接跳到某一張卡的，焦點已經在那裡
+    if (seen.current !== shown && !spot) main.current?.focus({ preventScroll: true });
+    seen.current = shown;
+  }, [shown, label, spot]);
+  return { tab, shown, label, go, spot, main };
+}
+
+/** 跟著帳本走的偏好：漲跌顏色、按過不再提醒的 */
+const patchPrefs = (f: (p: AppCtx['g']['prefs']) => Partial<AppCtx['g']['prefs']>, auto = false) =>
+  growth.set((s) => ({ prefs: { ...s.prefs, ...f(s.prefs) } }), auto);
+const hide = (k: string) => patchPrefs((p) => ({ hide: [...new Set([...p.hide, k])] }));
+const bring = () => patchPrefs(() => ({ hide: [], later: {} }));
+const settleClash = (c: Clash) =>
+  (c.kind === 'record' ? growth : alloc).set((s: { clashes: Clash[] }) => ({
+    clashes: s.clashes.filter((x) => x.kind !== c.kind || x.id !== c.id || x.what !== c.what),
+  }));
+
+/** 登出。要清掉這台的資料時，兩本帳都得先上傳完，不然改動會不見；回傳還沒上傳完的是哪一本 */
+const signOutOf =
+  (done: () => void) =>
+  async (wipe: boolean): Promise<Book | null> => {
+    await settle();
+    if (wipe) {
+      const left = growth.dirty || alloc.dirty ? BOOK : unsentIn(OTHER_META) ? OTHER_BOOK : null;
+      if (left) return left;
+      growth.halt();
+      alloc.halt();
+      for (const k of Object.keys(localStorage))
+        if (/^(agwr_|bestea_|asset_warroom)/.test(k) && !/theme|gain|privacy/.test(k)) ls.del(k);
+    }
+    done();
+    if (wipe) location.reload();
+    return null;
+  };
+
+export default function App({ signOut }: { signOut: () => void }) {
+  const g = useSyncExternalStore(growth.subscribe, growth.get);
+  const a = useSyncExternalStore(alloc.subscribe, alloc.get);
+  const sync = useSyncExternalStore(listen, syncStatus);
+  /** 這台裝置存不進去。改動還沒到雲端時關掉網頁會不見，要講清楚 */
+  const full = useSyncExternalStore(listen, () => growth.unsaved || alloc.unsaved);
+  const hydrated = useSyncExternalStore(listen, () => growth.hydrated && alloc.hydrated);
+  const prefs = usePrefs();
+  const now = useClock();
+  const waited = useBoot();
+  const { stack, open, close } = useSheets();
+  const [lastBackup, setLastBackup] = useState(() => (DEMO ? Date.now() : Number(ls.get(KEYS.lastBackup)) || 0));
+  const [visit] = useState(visits);
+  // 手機往回滑換到上一個分頁時，開著的視窗一起收掉
+  const { tab, shown, label, go, spot, main } = useTab(() => open(null));
+  const { quoting, odd, dropOdd, oddFx, fxDown, clockOff, setFx, dropFx, refreshFx, refresh, recheck } = useAutomation(
+    hydrated,
+    now,
+    open
+  );
+  useEffect(keepFocus, []);
+  /* 捲下去之後，頂列加一條細線和影子，才和底下的內容分得開 */
   useEffect(() => {
-    // 從背景切回來，隔夠久就再抓一次
-    const back = () => !document.hidden && growth.hydrated && alloc.hydrated && quoteDue() && void pullQuotes();
-    document.addEventListener('visibilitychange', back);
-    return () => document.removeEventListener('visibilitychange', back);
-  }, [pullQuotes]);
-  const hide = useCallback((k: string) => {
-    setHidden((l) => {
-      const next = [...new Set([...l, k])];
-      ls.set(KEYS.snooze, JSON.stringify(next));
-      return next;
-    });
+    const f = () => document.documentElement.toggleAttribute('data-scrolled', scrollY > 4);
+    f();
+    addEventListener('scroll', f, { passive: true });
+    return () => removeEventListener('scroll', f);
   }, []);
 
-  const m = useMemo(() => buildModel(g, a, now, { lastBackup, odd, hidden }), [g, a, now, lastBackup, odd, hidden]);
+  /* 資料一口氣少掉一大半時，先把原本的留一份在版本紀錄。不管是誤刪還是同步出錯，都找得回來 */
+  const seen = useRef({ g, a });
+  useEffect(() => {
+    const p = seen.current;
+    seen.current = { g, a };
+    const lost = (was: unknown[], is: unknown[]) => was.length >= 4 && is.length < was.length / 2;
+    if (!DEMO && (lost(p.a.assets, a.assets) || lost(p.g.records, g.records)))
+      saveVersion('資料大幅減少之前', p.g, p.a);
+  }, [g, a]);
+  /* 漲跌顏色跟著帳本走，換一台裝置也一樣。以前只存在這台的「不再提醒」先搬上去 */
+  const { gain } = g.prefs;
+  useEffect(() => {
+    if (gain && gain !== prefs.gain) setPrefs({ gain });
+  }, [gain, prefs.gain]);
+  useEffect(() => {
+    const old = hydrated && ls.json<string[]>(KEYS.snooze);
+    if (!old) return;
+    ls.del(KEYS.snooze);
+    if (old.length) patchPrefs((p) => ({ hide: [...new Set([...p.hide, ...old])] }), true);
+  }, [hydrated]);
+
+  const m = useMemo(
+    () =>
+      buildModel(g, a, now, {
+        lastBackup,
+        odd,
+        oddFx,
+        fxDown,
+        clockOff,
+        seen: visit.last,
+        askGain: !DEMO && !gain && !choseGain(),
+      }),
+    [g, a, now, lastBackup, odd, oddFx, fxDown, clockOff, visit, gain]
+  );
+  useEffect(() => {
+    if (!hydrated || DEMO || !m.hasHoldings) return;
+    const today: Seen = { day: m.today, total: m.total, put: m.put };
+    ls.set(KEYS.seen, JSON.stringify({ last: visit.last, now: today } satisfies Visits));
+  }, [hydrated, visit, m.hasHoldings, m.today, m.total, m.put]);
   const backup = useCallback(() => {
     if (DEMO) return toast('示範模式不下載備份');
     backupJson(growth.get(), alloc.get());
     setLastBackup(Date.now());
     toast('備份已下載');
   }, []);
-  const ctx: AppCtx = useMemo(() => ({ g, a, m, setG: growth.set, setA: alloc.set, open: setSheet, go, refreshFx, quoting, refreshQuotes: pullQuotes, hide, backup, demo: DEMO }), [g, a, m, go, refreshFx, quoting, pullQuotes, hide, backup]);
+  const later = useCallback((k: string) => patchPrefs((p) => ({ later: { ...p.later, [k]: m.cur } })), [m.cur]);
+  const ctx: AppCtx = useMemo(
+    () => ({
+      g,
+      a,
+      m,
+      odd,
+      dropOdd,
+      oddFx,
+      setFx,
+      dropFx,
+      setG: (p) => growth.set(p),
+      setA: (p) => alloc.set(p),
+      act: book.act,
+      edit: book.edit,
+      restore: book.put,
+      open,
+      go,
+      spot,
+      refreshFx,
+      quoting,
+      refresh,
+      recheck,
+      hide,
+      later,
+      hidden: g.prefs.hide.length + Object.keys(g.prefs.later ?? {}).length,
+      bring,
+      settleClash,
+      backup,
+      demo: DEMO,
+    }),
+    [g, a, m, odd, dropOdd, oddFx, setFx, dropFx, open, go, spot, refreshFx, quoting, refresh, recheck, later, backup]
+  );
+
+  // 自己取名的類別照出現的順序配色，每一張圖都一樣
+  noteCategories(a.categoryOrder);
 
   const empty = !g.records.length && !a.assets.length;
-  const loading = empty && !hydrated && !waited;
-  const close = () => setSheet(null);
+  /** 還沒確定雲端有沒有資料之前，不能說「帳本是空的」 */
+  const loading = empty && !hydrated && (sync === 'connecting' || !waited);
+  /** 有自動更新的，要自己動手的就是買賣和存提；一項都沒有，才是一直在填市值 */
+  const main1 = !m.hasHoldings ? '新增資產' : m.autos.length ? '記一筆' : '更新市值';
+  const openMain = () => open(m.hasHoldings ? { k: 'update' } : { k: 'asset' });
+  const say = full ? FULL_TEXT : SYNC_TEXT[sync];
+  const trouble = full || ['offline', 'denied', 'error'].includes(sync);
+  const seenTrouble = useRef(false);
+  if (trouble) seenTrouble.current = true;
+  setAway(sync === 'offline');
+  /** 按了重試：幾秒後還是不行，要說一聲，不能像沒按到 */
+  const again = async () => {
+    retrySync();
+    toast('重新連線中');
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      if (syncStatus() === 'synced') return toast('連上了，資料已同步');
+    }
+    toast('還是連不上，改動先留在這台裝置');
+  };
+
+  const more = {
+    sync,
+    ready: hydrated || DEMO,
+    full,
+    retry: () => void again(),
+    signOut: signOutOf(signOut),
+    openBook: changeBook,
+  };
 
   let page;
-  if (loading)
+  if (loading) page = <Skeleton slow={waited} />;
+  else if (empty && shown === 'home')
     page = (
-      <div className="page" aria-busy="true" aria-label="讀取中">
-        <div className="ov"><div className="sk" style={{ height: 420 }} /><div className="sk" style={{ height: 260 }} /></div>
-        <div className="sk" style={{ height: 240 }} />
-      </div>
+      <Blank
+        tile
+        title={hydrated ? `${BOOK_LABEL[BOOK]}還是空的` : '目前讀不到雲端'}
+        note={
+          hydrated
+            ? '先加入手上的資產，或從備份檔還原。'
+            : '如果你之前有資料，先檢查網路，不用重新輸入。連上之後會自己出現。'
+        }
+      >
+        <button className="btn primary" onClick={() => open({ k: 'asset' })}>
+          新增第一項資產
+        </button>
+        <button className="btn" onClick={() => open({ k: 'more', restore: true })}>
+          還原備份
+        </button>
+      </Blank>
     );
-  else if (empty && tab === 'home')
-    page = (
-      <div className="page">
-        <div className="empty">
-          <img className="mark" src="/icon-192.png" alt="" style={{ width: 56, height: 56, borderRadius: 14, marginBottom: 8 }} />
-          <h1>{BOOK_LABEL[BOOK]}還是空的</h1>
-          <p className="note">{sync === 'offline' || sync === 'denied' ? '目前讀不到雲端。如果你之前有資料，先檢查網路，不用重新輸入。' : '先加入手上的資產，或從備份檔還原。'}</p>
-          <div className="acts">
-            <button className="btn primary" onClick={() => setSheet({ k: 'asset' })}>新增第一檔資產</button>
-            <button className="btn" onClick={() => setSheet({ k: 'more' })}>還原備份</button>
-          </div>
-        </div>
-      </div>
-    );
-  else page = tab === 'home' ? <Home /> : tab === 'alloc' ? <Alloc /> : tab === 'perf' ? <Perf /> : <Future />;
+  else page = shown === 'home' ? <Home /> : shown === 'alloc' ? <Alloc /> : shown === 'perf' ? <Perf /> : <Future />;
 
   return (
     <PrivacyCtx.Provider value={prefs.privacy}>
       <Ctx.Provider value={ctx}>
+        <a
+          className="skip"
+          href="#main"
+          onClick={(e) => {
+            e.preventDefault();
+            main.current?.focus();
+          }}
+        >
+          跳到內容
+        </a>
         <header className="top">
           <div className="top-in">
-            <img className="mark" src="/icon-192.png" alt="" />
+            <Mark />
             <span className="name">資產成長戰情室</span>
             <nav className="tabs" aria-label="主要分頁">
               {TABS.map((t) => (
-                <button key={t.k} className="tab" aria-current={tab === t.k ? 'page' : undefined} onClick={() => go(t.k)}>
+                <button
+                  key={t.k}
+                  className="tab"
+                  aria-current={tab === t.k ? 'page' : undefined}
+                  onClick={() => go(t.k)}
+                >
                   {t.label}
                 </button>
               ))}
             </nav>
             <div className="top-end">
-              <button className="sync" data-s={sync} onClick={() => setSheet({ k: 'more' })} aria-label={`同步狀態：${SYNC_TEXT[sync]}`} title={SYNC_TEXT[sync]}>
-                <i /> <span>{SYNC_TEXT[sync]}</span>
+              <button
+                className={cx('sync', trouble && 'loud')}
+                data-s={full && sync !== 'synced' ? 'error' : sync}
+                onClick={() => open({ k: 'more' })}
+                aria-label={`同步狀態：${say}`}
+                title={say}
+              >
+                <i /> <span>{say}</span>
               </button>
-              {!DEMO && <Seg<Book> label="帳本" value={BOOK} onChange={changeBook} options={[{ v: 'me', label: '我的' }, { v: 'wife', label: '老婆的' }]} />}
-              {!DEMO && BOOK === 'wife' && <span className="tag info only-m">老婆的</span>}
-              <button className="icon" aria-pressed={prefs.privacy} onClick={() => setPrefs({ privacy: !prefs.privacy })} aria-label={prefs.privacy ? '顯示金額' : '隱藏金額'} title={prefs.privacy ? '顯示金額' : '隱藏金額'}>
-                {prefs.privacy ? <EyeOff size={19} /> : <Eye size={19} />}
+              {!DEMO && (
+                <Seg<Book>
+                  label="帳本"
+                  value={BOOK}
+                  onChange={changeBook}
+                  options={[
+                    { v: 'me', label: '我的' },
+                    { v: 'wife', label: '老婆的' },
+                  ]}
+                />
+              )}
+              {!DEMO && BOOK === 'wife' && (
+                <button className="tag info only-m" onClick={() => changeBook('me')} aria-label="老婆的帳本，換回我的">
+                  老婆的
+                </button>
+              )}
+              <button
+                className="icon"
+                onClick={() => setPrefs({ privacy: !prefs.privacy })}
+                aria-label={prefs.privacy ? '顯示金額' : '隱藏金額'}
+                title={prefs.privacy ? '顯示金額' : '隱藏金額'}
+              >
+                {prefs.privacy ? <EyeOff size="1.125rem" /> : <Eye size="1.125rem" />}
               </button>
-              <button className="icon" onClick={() => setSheet({ k: 'more' })} aria-label="設定與資料" title="設定與資料">
-                <Ellipsis size={20} />
+              <button className="icon" onClick={() => open({ k: 'more' })} aria-label="設定與資料" title="設定與資料">
+                <Ellipsis size="1.25rem" />
               </button>
-              <button className="btn primary" disabled={!m.hasHoldings} onClick={() => setSheet({ k: 'update' })}>更新市值</button>
+              <button className="btn primary" onClick={openMain}>
+                {main1}
+              </button>
             </div>
           </div>
         </header>
-        <main>
-          <Suspense fallback={<div className="page"><div className="sk" style={{ height: 420 }} /></div>}>{page}</Suspense>
+        <main id="main" ref={main} tabIndex={-1} aria-label={label}>
+          <Suspense fallback={<Skeleton />}>{page}</Suspense>
         </main>
         <nav className="dock" aria-label="主要分頁">
-          {TABS.slice(0, 2).map((t) => <DockBtn key={t.k} t={t} on={tab === t.k} go={go} />)}
-          <button className="go" disabled={!m.hasHoldings} onClick={() => setSheet({ k: 'update' })}>
-            <span><PencilLine size={19} /></span>
-            更新市值
+          {TABS.slice(0, 2).map((t) => (
+            <DockBtn key={t.k} t={t} on={tab === t.k} go={go} />
+          ))}
+          <button className="go" onClick={openMain}>
+            <span>{m.hasHoldings ? <PencilLine size="1.125rem" /> : <Plus size="1.25rem" />}</span>
+            {main1}
           </button>
-          {TABS.slice(2).map((t) => <DockBtn key={t.k} t={t} on={tab === t.k} go={go} />)}
+          {TABS.slice(2).map((t) => (
+            <DockBtn key={t.k} t={t} on={tab === t.k} go={go} />
+          ))}
         </nav>
-        {sheet?.k === 'update' && <QuickUpdate onClose={close} />}
-        {sheet?.k === 'plan' && <PlannerSheet mode={sheet.mode} onClose={close} />}
-        {sheet?.k === 'record' && <RecordSheet month={sheet.month} onClose={close} />}
-        {sheet?.k === 'asset' && <AssetSheet key={sheet.id ?? 'new'} id={sheet.id} category={sheet.category} onClose={close} />}
-        {sheet?.k === 'flows' && <FlowsSheet onClose={close} />}
-        {sheet?.k === 'goal' && <GoalSheet onClose={close} />}
-        {sheet?.k === 'fx' && <FxSheet onClose={close} />}
-        {sheet?.k === 'auto' && <AutoSheet onClose={close} />}
-        {sheet?.k === 'snap' && <SnapSheet snap={sheet.snap} onClose={close} />}
-        {sheet?.k === 'more' && <MoreSheet sync={sync} retry={retrySync} signOut={() => void settle().then(signOut)} openBook={changeBook} onClose={close} />}
+        {stack.map(({ id, s }) => (
+          <Depth.Provider key={id} value={id}>
+            <OneSheet s={s} onClose={() => close(id)} more={more} />
+          </Depth.Provider>
+        ))}
+        {/* 斷線、恢復連線：畫面上只有一個小圓點，要唸出來 */}
+        <Later text={trouble ? say : seenTrouble.current ? '已經恢復同步' : ''} />
         <ConfirmHost />
+        <NumKeys />
+        <Say />
         <Toasts />
       </Ctx.Provider>
     </PrivacyCtx.Provider>
   );
 }
+/** 一張表單。more＝「設定與資料」另外要知道的 */
+function OneSheet({
+  s,
+  onClose,
+  more,
+}: {
+  s: SheetState;
+  onClose: () => void;
+  more: Omit<ComponentProps<typeof MoreSheet>, 'onClose' | 'restore'>;
+}) {
+  switch (s.k) {
+    case 'update':
+      return <QuickUpdate init={s.draft} focus={s.focus} cash={s.cash} onClose={onClose} />;
+    case 'plan':
+      return <PlannerSheet mode={s.mode} amount={s.amount} only={s.only} order={s.order} onClose={onClose} />;
+    case 'order':
+      return <OrderSheet onClose={onClose} />;
+    case 'targets':
+      return <TargetsSheet onClose={onClose} />;
+    case 'counts':
+      return <CountsSheet onClose={onClose} />;
+    case 'record':
+      return <RecordSheet month={s.month} onClose={onClose} />;
+    case 'asset':
+      return <AssetSheet id={s.id} category={s.category} bought={s.bought} dca={s.dca} onClose={onClose} />;
+    case 'flows':
+      return <FlowsSheet tab={s.tab} asset={s.asset} onClose={onClose} />;
+    case 'dividend':
+      return <DividendSheet onClose={onClose} />;
+    case 'goal':
+      return <GoalSheet focus={s.focus} onClose={onClose} />;
+    case 'fx':
+      return <FxSheet onClose={onClose} />;
+    case 'auto':
+      return <AutoSheet onClose={onClose} />;
+    case 'dca':
+      return <DcaSheet onClose={onClose} />;
+    case 'day':
+      return <DaySheet onClose={onClose} />;
+    case 'month':
+      return <MonthSheet month={s.month} onClose={onClose} />;
+    case 'more':
+      return <MoreSheet {...more} restore={s.restore} onClose={onClose} />;
+  }
+}
 const DockBtn = ({ t, on, go }: { t: (typeof TABS)[number]; on: boolean; go: (t: Tab) => void }) => (
   <button className={cx(on && 'on')} aria-current={on ? 'page' : undefined} onClick={() => go(t.k)}>
-    <t.icon size={21} strokeWidth={on ? 2.2 : 1.8} />
+    <t.icon size="1.25rem" strokeWidth={on ? 2.2 : 1.8} />
     {t.label}
   </button>
 );

@@ -1,0 +1,222 @@
+/* 字型：數字和英文用 Archivo（大數字用加寬的字形），中文用思源黑體的子集。
+   蘋果裝置本來就有蘋方，會直接用系統字，不下載中文字型 */
+@font-face {
+  font-family: 'Archivo UI';
+  src: url('../fonts/archivo-ui.woff2') format('woff2');
+  font-weight: 400 700;
+  font-stretch: 100% 120%;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'TC UI';
+  src: url('../fonts/tc-400.woff2') format('woff2');
+  font-weight: 400 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'TC UI';
+  src: url('../fonts/tc-600.woff2') format('woff2');
+  font-weight: 600 700;
+  font-display: swap;
+}
+/* 介面用不到、但名稱和備註可能出現的常用字。真的出現才會下載 */
+@font-face {
+  font-family: 'TC More';
+  src: url('../fonts/tcx-400.woff2') format('woff2');
+  font-weight: 400 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'TC More';
+  src: url('../fonts/tcx-600.woff2') format('woff2');
+  font-weight: 600 700;
+  font-display: swap;
+}
+
+/* ── 色彩：藍黑墨水 ──
+   淺色是暖白紙上的藍黑墨水，深色是墨水夜裡的象牙白。一個主題一組，牆和桌用同一組。
+   墨藍（深色是象牙色）只代表你的資產；其他飽和色只給類別和漲跌。
+   紅色只留給賠錢、填錯和刪除；要處理的事用焦橙，漲跌改成紅漲綠跌也不會混在一起 */
+:root {
+  color-scheme: light;
+  --kb: 0px;
+  /* 面：牆、桌、卡片、凹下去的 */
+  --wall: #fbf9f5;
+  --canvas: #f3f0e9;
+  --surface: #fffefc;
+  --sunken: #f7f4ee;
+  /* 尺、滑桿和分段鈕的底、提問區裡的分段鈕（底色深一點）、賣出的標籤、選中的那一格 */
+  --track: #ece8df;
+  --track-2: #e4ddcf;
+  --sell: #e4ddcf;
+  --picked: #ffffff;
+  --hover: rgba(92, 74, 38, 0.07);
+  --press: rgba(92, 74, 38, 0.12);
+  /* 字和線。輸入框的邊要看得到，比分隔線深 */
+  --ink: #131b29;
+  --ink-2: #3d4757;
+  --ink-3: #535b6a;
+  --line: rgba(19, 27, 41, 0.1);
+  --line-2: rgba(19, 27, 41, 0.2);
+  --edge: rgba(19, 27, 41, 0.52);
+  --rim: transparent;
+  /* 你的資產：線、線下的面、每個月的細肋、最後一點的光暈；拿來比的大盤用灰 */
+  --own: #1a2d4e;
+  --area: #8ea2c4;
+  --rib: rgba(198, 206, 219, 0.75);
+  --halo: #e4d4b4;
+  --bench: #6f737b;
+  --primary: #1a2d4e;
+  --primary-hover: #2c4675;
+  --on-primary: #ffffff;
+  --focus: #2c4675;
+  /* 漲跌 */
+  --up: #0a6b4d;
+  --down: #b03a2b;
+  --heat-up: var(--up);
+  --heat-down: var(--down);
+  --heat-k: 1;
+  /* 填錯、刪除 */
+  --act: #b03a2b;
+  --act-bg: #fbe9e5;
+  /* 要處理的事：急的是實心，注意的是淡底 */
+  --warn: #a35200;
+  --warn-bg: #fbeade;
+  --on-warn: #ffffff;
+  --dot-watch: #c2601f;
+  --dot-info: #a9adb5;
+  --ok: #0a6b4d;
+  --info: #3d4757;
+  --info-bg: #efece4;
+  --toast: #1f2c45;
+  --veil: rgba(16, 22, 34, 0.46);
+  --shade:
+    0 0 0 1px rgba(19, 27, 41, 0.045), 0 1px 2px rgba(19, 27, 41, 0.05), 0 16px 30px -20px rgba(19, 27, 41, 0.26);
+  --lift: 0 2px 6px rgba(19, 27, 41, 0.08), 0 32px 80px -20px rgba(19, 27, 41, 0.42);
+
+  /* 類別色：避開漲跌的綠和紅、提醒的焦橙；相鄰的深淺也不同，紅綠色弱也分得開。
+     x1–x6 給自己取名的類別，照出現的順序用 */
+  --c-etf: #24609f;
+  --c-us: #7768aa;
+  --c-tw: #127f88;
+  --c-fund: #9b3d63;
+  --c-cash: #62666c;
+  --c-coin: #896814;
+  --c-safe: #384557;
+  --c-etc: #555e2a;
+  --c-x1: #826851;
+  --c-x2: #4b2f86;
+  --c-x3: #97606b;
+  --c-x4: #18545a;
+  --c-x5: #954e92;
+  --c-x6: #577c37;
+  /* 色塊上的字；現在流到目標的帶子有多濃、疊在什麼上面 */
+  --on-cat: #fbf9f5;
+  --ribbon: 38%;
+  --ribbon-on: #ffffff;
+
+  --sans:
+    'Archivo UI', 'PingFang TC', 'TC UI', 'TC More', 'Microsoft JhengHei UI', 'Noto Sans TC', 'Noto Sans CJK TC',
+    system-ui, sans-serif;
+  --r: 20px;
+  --r-s: 12px;
+  --ctl: 2.5rem;
+  /* 字級只有這幾種：圖軸、說明、內文、小標、重點、大欄位 */
+  --t-axis: 0.75rem;
+  --t-note: 0.8125rem;
+  --t-body: 0.9375rem;
+  --t-head: 1.0625rem;
+  --t-fact: 1.25rem;
+  --t-field: 1.75rem;
+  --wide: 87.5rem;
+  --side: clamp(21.25rem, 28vw, 25rem);
+  --gut: 32px;
+  --bar: 4.125rem;
+  /* 左右留白，橫放手機時要避開瀏海 */
+  --pad: max(var(--gut), env(safe-area-inset-left), env(safe-area-inset-right));
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* 台股習慣：紅漲綠跌 */
+:root[data-gain='red'] {
+  --up: #b03a2b;
+  --down: #0a6b4d;
+}
+/* 深色只給螢幕：印出來一律白底黑字 */
+@media screen {
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+    --wall: #161b28;
+    --canvas: #0e121b;
+    --surface: #1a2130;
+    --sunken: #232b3c;
+    --track: #283143;
+    --track-2: #33405a;
+    --sell: #3a4560;
+    --picked: #414e67;
+    --hover: rgba(160, 178, 214, 0.1);
+    --press: rgba(160, 178, 214, 0.18);
+    --ink: #ece7dc;
+    --ink-2: #c8c7c1;
+    --ink-3: #aeb0b5;
+    --line: rgba(255, 255, 255, 0.1);
+    --line-2: rgba(255, 255, 255, 0.22);
+    --edge: rgba(255, 255, 255, 0.42);
+    --rim: rgba(255, 255, 255, 0.06);
+    --own: #e0cda6;
+    --area: #7486ad;
+    --rib: rgba(57, 66, 90, 0.9);
+    --halo: #8c7346;
+    --bench: #8c919c;
+    --primary: #e2dccd;
+    --primary-hover: #f3eee1;
+    --on-primary: #141a26;
+    --focus: #ece7dc;
+    --up: #7cc6a3;
+    --down: #ea9482;
+    /* 暗底上小跌的格子要看得出是紅的；最深的不能太亮，字才讀得到 */
+    --heat-down: #dd6353;
+    --heat-k: 0.8;
+    --act: #ea9482;
+    --act-bg: rgba(234, 148, 130, 0.16);
+    --warn: #eeb06a;
+    --warn-bg: rgba(238, 176, 106, 0.15);
+    --on-warn: #1d1408;
+    --dot-watch: #eeb06a;
+    --dot-info: #727b8c;
+    --ok: #7cc6a3;
+    --info: #c8c7c1;
+    --info-bg: #252e40;
+    --toast: #33405a;
+    --veil: rgba(4, 6, 11, 0.62);
+    --shade: 0 0 0 0 transparent;
+    --lift: 0 32px 80px -20px rgba(0, 0, 0, 0.8);
+    --c-etf: #92b8f0;
+    --c-us: #9f89c5;
+    --c-tw: #5fb4ba;
+    --c-fund: #d9809f;
+    --c-cash: #aeb1b6;
+    --c-coin: #b3a03a;
+    --c-safe: #6c7e90;
+    --c-etc: #bfc991;
+    --c-x1: #bda188;
+    --c-x2: #989de6;
+    --c-x3: #d49da6;
+    --c-x4: #6bbde2;
+    --c-x5: #cd8ac9;
+    --c-x6: #8cb86c;
+    --on-cat: #101216;
+    --ribbon: 42%;
+    --ribbon-on: #181a1e;
+  }
+  :root[data-gain='red'][data-theme='dark'] {
+    --up: #ea9482;
+    --down: #7cc6a3;
+    --heat-up: #dd6353;
+    --heat-down: var(--down);
+  }
+}
+/* 反白：不用瀏覽器預設的藍，整頁才不會突然跳出一塊 */
+::selection {
+  background: color-mix(in srgb, var(--own) 20%, transparent);
+  color: inherit;
+}

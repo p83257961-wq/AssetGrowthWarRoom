@@ -1,0 +1,1068 @@
+/* 斷點用 em：把瀏覽器的字放大，版面會跟著換成比較窄的那一種，字才不會擠在一起。
+   82.5em＝1320px、53.75em＝860px */
+/* ── 平板：一欄 ── */
+@media (max-width: 82.5em) {
+  :root {
+    --gut: 24px;
+    --side: 23rem;
+  }
+  .deck-in {
+    column-gap: 40px;
+  }
+  .big {
+    font-size: min(4.6rem, 7vw);
+  }
+  .big.long {
+    font-size: min(3.5rem, 5.6vw);
+  }
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .side {
+    display: none;
+  }
+}
+/* 只比手機寬一點：頂列放不下，同步狀態只留燈號 */
+@media (min-width: 53.76em) and (max-width: 58em) {
+  .sync:not(.loud) span {
+    display: none;
+  }
+}
+/* 一欄的時候字會換行，四頁的牆留一樣的高度，換分頁時卡片才不會上下跳 */
+@media (min-width: 53.76em) and (max-width: 82.5em) {
+  .deck-in {
+    min-height: 34rem;
+  }
+}
+@media (min-width: 40em) and (max-width: 82.5em) {
+  /* 假設：滑桿排兩欄 */
+  .assume {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 40px !important;
+  }
+  .assume > :not(.slider) {
+    grid-column: 1 / -1;
+  }
+  .todo-g > .btn {
+    width: min(100%, 22rem);
+  }
+  /* 平板夠寬：要處理的事排兩欄 */
+  .todo:has(li:nth-child(2)) {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 44px;
+  }
+  .todo li:nth-child(2) {
+    border-top: 0;
+  }
+}
+
+/* ── 手機 ── */
+@media (max-width: 53.75em) {
+  :root {
+    --ctl: 2.75rem;
+    --gut: 16px;
+    --bar: 3.5rem;
+  }
+  .tabs,
+  .top .btn.primary,
+  .top .seg,
+  .sync:not(.loud) span {
+    display: none;
+  }
+  html {
+    scroll-padding: calc(var(--bar) + 12px) 0 calc(5rem + 20px);
+  }
+  html:has(.echo) {
+    scroll-padding-top: calc(var(--bar) + 4.125rem);
+  }
+  .top-in {
+    padding-right: max(1.5px, env(safe-area-inset-right));
+  }
+  .top-end {
+    gap: 0;
+  }
+  .sync {
+    min-width: 32px;
+    justify-content: center;
+  }
+  /* 沒同步成功時要看得到字。放不下時站名讓位 */
+  .top-in:has(.tag) .name {
+    display: none;
+  }
+  .sync.loud {
+    flex-shrink: 1;
+    padding: 0 4px;
+    line-height: 1.35;
+    text-align: left;
+  }
+  .deck-in {
+    grid-template: 'h' auto 'f' auto 'c' auto / minmax(0, 1fr);
+    gap: 20px;
+    min-height: 0;
+    padding: 6px var(--pad) 62px;
+  }
+  .big {
+    font-size: min(18.4vw, 4.75rem);
+    margin-left: -3px;
+  }
+  .big.long {
+    font-size: min(13.8vw, 3.6rem);
+  }
+  .page {
+    /* 卡片和牆上的字同一條左緣 */
+    padding: 16px var(--pad) calc(5rem + 36px + env(safe-area-inset-bottom));
+    gap: 12px;
+  }
+  .deck ~ .page {
+    margin-top: -56px;
+  }
+  .split,
+  .stack:not(.card, .form, .plan) {
+    gap: 12px;
+  }
+  .card:not(.tbl) {
+    padding: 20px 18px;
+  }
+  .out {
+    padding: 4px 18px;
+  }
+
+  /* 下方分頁列：五格的圖示和字各在同一條線上 */
+  .dock {
+    position: fixed;
+    z-index: 30;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr 4.875rem 1fr 1fr;
+    padding: 6px max(6px, env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom))
+      max(6px, env(safe-area-inset-left));
+    background: var(--surface);
+    box-shadow:
+      0 -1px 0 var(--line),
+      0 -10px 24px -18px rgba(19, 27, 41, 0.3);
+  }
+  .dock button {
+    position: relative;
+    display: grid;
+    grid-template-rows: 2.25rem auto;
+    place-items: center;
+    padding: 0 0 3px;
+    font-size: min(var(--t-axis), 5.2vw);
+    color: var(--ink-3);
+    border-radius: 12px;
+  }
+  .dock button[aria-current='page'] {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  /* 現在在哪一頁：和桌機的分頁一樣有一條墨藍的線 */
+  .dock button[aria-current='page']::before {
+    content: '';
+    position: absolute;
+    top: -6px;
+    left: calc(50% - 14px);
+    width: 28px;
+    height: 2px;
+    border-radius: 0 0 2px 2px;
+    background: var(--own);
+  }
+  .dock .go {
+    color: var(--ink-2);
+  }
+  .dock .go span {
+    width: 3.125rem;
+    height: 2.125rem;
+    border-radius: 12px;
+    background: var(--primary);
+    color: var(--on-primary);
+    display: grid;
+    place-items: center;
+  }
+
+  .toasts {
+    bottom: calc(4.5rem + 12px + env(safe-area-inset-bottom));
+    width: calc(100vw - 24px);
+  }
+  .toast {
+    justify-content: space-between;
+  }
+  .btn.sm,
+  .icon.sm,
+  .chip,
+  .toast button,
+  select.in.sm {
+    min-height: 2.75rem;
+  }
+  .btn.sm:not(.quiet) {
+    font-size: var(--t-body);
+  }
+  /* 三個選項排一列，真的放不下（字放大時）才換行 */
+  .seg.wrap {
+    flex-wrap: wrap;
+  }
+  .seg.wrap button {
+    flex: 1 1 auto;
+    padding: 1.5px 5px 0;
+  }
+  .icon.sm {
+    width: 2.75rem;
+  }
+  .rail {
+    grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+    margin: 0 -14px;
+    gap: 4px;
+  }
+  .rail button {
+    height: 2.75rem;
+  }
+  input[type='range'] {
+    height: 44px;
+  }
+  input[type='range']::-webkit-slider-thumb {
+    width: 28px;
+    height: 28px;
+    margin-top: -11px;
+  }
+  /* 文字連結也要有 44px 高可以按 */
+  .link {
+    display: inline-block;
+    padding: 11px 0;
+    margin: -11px 0;
+  }
+  .check {
+    padding: 9px 0;
+    margin: -6px 0;
+  }
+  .in,
+  .cell,
+  select.in.sm {
+    font-size: max(16px, 1rem); /* 小於 16px 時 iOS 會自動放大整頁 */
+  }
+  .in {
+    min-height: 3rem;
+  }
+  .ask .in {
+    min-height: 2.75rem;
+  }
+  .in.big-in {
+    font-size: var(--t-field);
+  }
+
+  .deck-b .btn {
+    padding-inline: 6px;
+  }
+  .tbl .card-h .end .btn.sm {
+    padding-inline: 11px;
+  }
+  /* 持有項目上面那一排：手機上只留圖示，才排得進一列 */
+  .tbl .card-h .end .btn.sm.i {
+    width: 2.75rem;
+    padding: 0;
+  }
+  .tbl .card-h .end .btn.sm.i > svg {
+    translate: none;
+  }
+  .tbl .card-h .end .btn.sm.i > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  /* 期間的按鈕自己一列，讀數用滿整行。讀數有時一行有時兩行：位置先留好，手指滑過去圖才不會上下跳 */
+  .cap-row {
+    flex-wrap: wrap;
+  }
+  .cap-row .readout {
+    order: 1;
+    flex: 1 0 100%;
+    min-height: 3.1rem;
+    align-content: center;
+  }
+  .cap-row > .seg {
+    flex: 1;
+  }
+  .cap-row > .seg button {
+    flex: 1;
+  }
+  .alloc li {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 9px 4px;
+    padding: 13px 0;
+  }
+  .alloc li:not(:has(.aim)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .alloc li:first-child {
+    padding-top: 2px;
+  }
+  .alloc li .ruler {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin: 0;
+  }
+  .alloc li .gap {
+    display: none;
+  }
+  .a-todo > .card-h {
+    margin-bottom: 0;
+  }
+  /* 結果和按鈕排同一列，不要多蓋一列內容 */
+  .echo:has(.end) > span:nth-child(2):not(.bad) {
+    display: none;
+  }
+  .todo-g > .btn {
+    width: 100%;
+  }
+
+  .tbl > .card-h {
+    padding: 20px 18px 0;
+  }
+  .row.grp {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: baseline;
+    align-content: center;
+    gap: 14px;
+    padding: 0 18px;
+  }
+  .sorter .grp,
+  .sorter ul li {
+    padding: 0 8px 0 18px;
+  }
+  .sorter ul li {
+    padding-left: 37px;
+  }
+  .row.item {
+    display: grid;
+    width: 100%;
+    text-align: left;
+    grid-template-columns: minmax(0, 1fr) 6rem;
+    gap: 5px 14px;
+    padding: 12px 18px;
+    min-height: 0;
+  }
+  .row.item .nm {
+    align-items: center;
+  }
+  .row .under {
+    grid-column: 1 / -1;
+  }
+  .row.idle {
+    padding: 0 18px;
+    min-height: 3rem;
+  }
+  .row.item .ruler {
+    align-self: center;
+  }
+  .row.item:active {
+    background: var(--sunken);
+  }
+  .g2 {
+    gap: 14px 12px;
+  }
+  /* 帳戶名稱加餘額，半格寫不下 */
+  .g2.one-m {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sheet,
+  .sheet.lg {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: calc(94dvh - var(--kb));
+    margin: auto 0 var(--kb);
+    border-radius: 24px 24px 0 0;
+  }
+  .sheet.full {
+    height: calc(100dvh - var(--kb));
+    max-height: none;
+    border-radius: 0;
+    padding-top: env(safe-area-inset-top);
+  }
+  .sheet.full::after {
+    content: none !important;
+  }
+  .sheet[role='alertdialog'] {
+    width: 100vw;
+  }
+  /* 標題列可以往下拉關掉，上面一條小把手 */
+  .sheet-h {
+    position: relative;
+    touch-action: none;
+  }
+  .sheet:not([role='alertdialog'], .full) .sheet-h::before {
+    content: '';
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: 2px;
+    background: var(--line-2);
+  }
+  .sheet:has(.toast) .sheet-b {
+    padding-bottom: 6.5rem;
+  }
+  .sheet[open] {
+    animation-name: slide;
+  }
+  @keyframes slide {
+    from {
+      transform: translateY(40%);
+      opacity: 0.4;
+    }
+  }
+  /* 視窗開著時，通知放在按鈕列上面，標題和按鈕都不會被蓋住 */
+  .sheet .toasts {
+    bottom: calc(3rem + 34px + var(--kb) + env(safe-area-inset-bottom));
+  }
+  .sheet:has(.keys:not([hidden])) .toasts {
+    bottom: calc(143px + var(--kb));
+  }
+  .sheet-h {
+    padding: 14px max(10px, env(safe-area-inset-right)) 8px max(18px, env(safe-area-inset-left));
+  }
+  .sheet-h .note {
+    padding-right: 8px;
+  }
+  .sheet-b {
+    padding: 4px max(18px, env(safe-area-inset-right)) 22px max(18px, env(safe-area-inset-left));
+  }
+  .sheet-p {
+    padding: 0 max(18px, env(safe-area-inset-right)) 12px max(18px, env(safe-area-inset-left));
+  }
+  .sheet-f {
+    padding: 11px max(18px, env(safe-area-inset-right)) calc(11px + env(safe-area-inset-bottom))
+      max(18px, env(safe-area-inset-left));
+  }
+  .sheet-f .btn {
+    min-height: 3rem;
+  }
+  .sheet-f .end {
+    flex: 1;
+  }
+  .sheet-f .end .btn {
+    flex: 1;
+  }
+  .ask .pair {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+  .book.cols {
+    gap: 18px;
+  }
+  .book.cols .pairs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* 名稱自己一列，下面並排兩格 */
+  .counts .upd-r {
+    grid-template-columns: 1fr 1fr;
+  }
+  .counts .upd-r > :is(.grow, h3) {
+    grid-column: 1 / -1;
+  }
+  .upd-r,
+  .paid {
+    grid-template-columns: minmax(0, 1fr) 10rem;
+    column-gap: 12px;
+  }
+  .aims .upd-r {
+    grid-template-columns: minmax(0, 1fr) 3.6rem 6rem;
+  }
+  .aims .in {
+    min-height: 2.75rem;
+  }
+  .upd.auto .upd-r {
+    grid-template-columns: 1.375rem minmax(0, 1fr) 9.5rem;
+    column-gap: 14px;
+  }
+  .upd.fill .upd-r {
+    grid-template-columns: 1.375rem minmax(0, 1fr) auto;
+    column-gap: 14px;
+  }
+  .log {
+    column-gap: 10px;
+  }
+  .pick {
+    min-height: 2.75rem;
+  }
+
+  .data tr > * {
+    padding-left: 8px;
+  }
+  .data.even,
+  .data.even thead th {
+    font-size: var(--t-note);
+  }
+  .data.even tr > :first-child {
+    width: 24%;
+  }
+  .data.even tbody th {
+    white-space: nowrap;
+  }
+  /* 主表放不下的那幾個數字：和上面同一組欄寬，小字在上、數字在下，一年一年比得到 */
+  .data.even tr.more td {
+    padding: 0 0 12px;
+  }
+  .data tr.more dl {
+    display: grid;
+    grid-template-columns: 24% repeat(3, minmax(0, 1fr));
+    gap: 0 8px;
+    text-align: right;
+  }
+  .data tr.more div:first-child {
+    text-align: left;
+  }
+  .data tr.more dt {
+    font-size: var(--t-axis);
+  }
+  .data tr.more dd {
+    color: var(--ink-2);
+  }
+  /* 整列都能按，月份那顆按鈕不用撐高，下面的小字才會貼著日期 */
+  .data tbody th > button {
+    min-height: 0;
+    line-height: 1.4;
+  }
+  .data .act {
+    width: 1.375rem;
+    padding-left: 4px;
+  }
+  .note.mo {
+    display: block;
+    margin: 0;
+    line-height: 1.3;
+    white-space: normal;
+  }
+  .heat {
+    grid-template-columns: 2.375rem repeat(6, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .heat .h,
+  .heat .t {
+    display: none;
+  }
+  .heat .y {
+    grid-row: span 2;
+    align-self: center;
+  }
+  .heat button,
+  .heat .e {
+    min-height: 3rem;
+    font-size: var(--t-note);
+  }
+  /* 手機每一格都有月份：兩行一起置中 */
+  .heat small {
+    position: static;
+    display: block;
+  }
+  .heat .e small {
+    display: block;
+    color: var(--ink-3);
+  }
+  .heat .e {
+    display: grid;
+    place-items: center;
+  }
+  .seg.tabs-in button {
+    min-height: 2.75rem;
+  }
+  .segwrap,
+  .segwrap .seg,
+  .bar-h .end,
+  .bar-h .end .seg {
+    width: 100%;
+  }
+  :is(.segwrap, .bar-h) .seg button {
+    flex: 1 1 auto;
+    padding: 0 2px;
+  }
+  /* 字放得很大時，一排放不下就換行，不要被切掉 */
+  .seg.full,
+  .row-b,
+  :is(.segwrap, .bar-h) .seg {
+    flex-wrap: wrap;
+  }
+  .card-h .end {
+    flex-wrap: wrap;
+  }
+  /* 有下拉選單的那一排放不下標題旁邊，就自己占滿一列 */
+  .card-h .end:has(select) {
+    flex: 1 0 100%;
+  }
+  .card-h .end select {
+    flex: 1;
+  }
+  .stats {
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  .banner {
+    padding: 12px 8px 12px 18px;
+  }
+  .hide-m {
+    display: none !important;
+  }
+}
+/* 窄的手機：「+16.7」才不會貼到格子的邊 */
+@media (max-width: 24.3em) {
+  .heat button,
+  .heat .e {
+    font-size: var(--t-axis);
+  }
+  .hide-se {
+    display: none;
+  }
+  /* 兩欄並排的範例字小一點點，才不會被切掉 */
+  .g2 .in::placeholder {
+    font-size: var(--t-note);
+  }
+  .card-h .end select {
+    flex: 1 1 6rem;
+    min-width: 0;
+  }
+}
+/* 最小的手機：每月報酬一列四格 */
+@media (max-width: 21em) {
+  .heat {
+    grid-template-columns: 2.375rem repeat(4, minmax(0, 1fr));
+  }
+  .heat .y {
+    grid-row: span 3;
+  }
+}
+/* 手機上把字放大一半以上：買賣清單的金額排到下一列 */
+@media (max-width: 20em) {
+  .top .name {
+    display: none;
+  }
+  .trade {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .trade .amt {
+    grid-column: 2;
+    grid-row: 2;
+    text-align: left;
+  }
+  .trade .amt small {
+    justify-content: flex-start;
+  }
+  .trade > :last-child {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .deck-b {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* 標題和關閉留在第一列，別的按鈕換到下一列 */
+  .sheet-h > .btn {
+    order: 1;
+    flex: 1 0 100%;
+    justify-content: flex-start;
+    padding-inline: 0;
+  }
+  .sheet-h .note {
+    order: 2;
+  }
+  .upd-r,
+  .paid,
+  .aims .upd-r,
+  .counts .upd-r,
+  .g2:has([type='date'], [type='month']) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aims .upd-r > .mut {
+    text-align: left;
+  }
+  /* 目標占比排成一欄之後，欄名對不到數字：收起來，每一列自己寫 */
+  .aims .head {
+    display: none;
+  }
+  .aims .upd-r > .mut .sr {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+  .paid .note {
+    text-align: left;
+  }
+  /* 表格一筆排兩列，每一格前面寫出是什麼 */
+  .data.even thead {
+    display: none;
+  }
+  .data.even,
+  .data.even tbody,
+  .data.even tr.more,
+  .data.even tr.more td {
+    display: block;
+  }
+  .data tr.more dl {
+    grid-template-columns: 1fr 1fr;
+    text-align: left;
+  }
+  .data.even tbody tr:not(.more) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+  }
+  .data.even tbody tr > :is(th, td) {
+    width: auto !important;
+    height: auto;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+  .data.even tbody tr > th {
+    grid-column: 1 / -1;
+  }
+  .data.even td[data-l]::before {
+    content: attr(data-l);
+    display: block;
+    color: var(--ink-3);
+  }
+  .data.even .act {
+    display: none;
+  }
+}
+/* 手機上把字放到快兩倍：一列塞不下，就分成兩列 */
+/* 字放很大、或視窗放到四倍：標題、清單、按鈕加起來比螢幕還高。整張一起捲，「儲存」貼在底下一直看得到 */
+@media (max-width: 16.5em), (max-height: 20em) {
+  .sheet-in {
+    overflow: auto;
+    /* 跳到下一格時，不要停在釘住的「儲存」後面 */
+    scroll-padding-bottom: 7.5rem;
+  }
+  .sheet-b,
+  .sheet-p {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+    mask-image: none !important;
+  }
+  .sheet-f {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding-block: 8px;
+  }
+}
+@media (max-width: 16.5em) {
+  /* 名稱比較長的基金換行，不要切掉 */
+  .gains .who {
+    white-space: normal;
+    text-wrap: balance;
+    line-height: 1.3;
+  }
+  .lines {
+    grid-template-columns: 1fr auto 0.875rem;
+  }
+  .lines .l {
+    grid-column: 1 / -1;
+  }
+  .lines b {
+    text-align: left;
+  }
+  .lines .m:last-child {
+    grid-column: 2 / -1;
+  }
+  /* 名稱不要拆成兩半，放不下就換到下一列 */
+  .deck-l,
+  .goals .gt,
+  .kv > div {
+    flex-wrap: wrap;
+    gap: 0 10px;
+  }
+  .deck-l > *,
+  .goals .gt > *,
+  .kv dt {
+    white-space: nowrap;
+  }
+  .deck-l > .mut {
+    white-space: normal;
+  }
+  /* 箭頭和關閉在第一列靠右，標題自己一列，才不會一個字一行 */
+  .sheet-h {
+    justify-content: flex-end;
+  }
+  .sheet-h h2 {
+    order: 1;
+    flex: 1 0 100%;
+    line-height: 1.35;
+  }
+  .deck-b,
+  .g2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .foot {
+    flex-wrap: wrap;
+  }
+  :is(.segwrap, .bar-h) .seg {
+    flex-wrap: wrap;
+  }
+  :is(.segwrap, .bar-h) .seg button {
+    flex: 1 1 auto;
+    padding: 0 8px;
+    font-size: var(--t-note);
+  }
+  .todo li .do {
+    grid-column: 2;
+  }
+  .slider .t .note,
+  .sheet-f .sum {
+    flex: 1 0 100%;
+  }
+  /* 鍵盤收起來了、還停在輸入格：＋－萬那一排佔掉位置，說明和總資產先讓開 */
+  .sheet:has(.keys:not([hidden])) :is(.sheet-h .note, .sheet-f .sum) {
+    display: none;
+  }
+  /* 按鈕上的字放不下就換行，不要被切掉 */
+  .btn {
+    padding-inline: 10px;
+    white-space: normal;
+  }
+  .row.grp {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-block: 8px;
+  }
+  .row.grp > :first-child {
+    grid-column: 1 / -1;
+  }
+  .row.item {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .heat {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .heat .y {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  /* 各類別有多少：四欄排不下，「比上個月」換到第二列 */
+  .data.cats thead {
+    display: none;
+  }
+  .data.cats tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 0 12px;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+  }
+  .data.cats tr > :is(th, td) {
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+  .data.cats td[data-l] {
+    grid-column: 1 / -1;
+  }
+  .data.cats td[data-l]::before {
+    content: attr(data-l) ' ';
+    color: var(--ink-3);
+  }
+}
+/* 打字時只剩一小條（橫放、小手機）：標題和按鈕也讓位，留給正在填的那一格 */
+[data-short] .sheet-h {
+  display: none;
+}
+[data-short] .sheet-b {
+  padding-top: 12px;
+  mask-image: none !important;
+}
+[data-short] .plan-f {
+  position: static;
+}
+[data-short] .in.big-in {
+  min-height: 3rem;
+  font-size: var(--t-fact);
+}
+[data-short] .sheet-f {
+  padding-block: 5px;
+}
+[data-short] .sheet-f .btn {
+  min-height: 2.5rem;
+}
+[data-short] .sheet-p:has(.ask, .result) {
+  display: none;
+}
+/* 手機鍵盤升起來時位置很小：說明和總資產先收起來，把地方留給清單 */
+[data-typing] .sheet-h .note,
+[data-typing] .sheet-f .sum {
+  display: none;
+}
+[data-typing] .sheet-f .btn[data-save] {
+  flex: 1;
+}
+/* 用手指的不一定是窄螢幕（大手機橫放、平板）：能按的都要夠大，輸入格不能小於 16px，不然 iOS 會放大整頁 */
+@media (pointer: coarse) {
+  :root {
+    --ctl: 2.75rem;
+  }
+  .btn.sm,
+  .icon.sm,
+  .chip,
+  .toast button,
+  select.in.sm {
+    min-height: 2.75rem;
+  }
+  .icon.sm {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .in,
+  .cell,
+  select.in.sm {
+    font-size: max(16px, 1rem);
+  }
+  .link {
+    display: inline-block;
+    padding: 11px 0;
+    margin: -11px 0;
+  }
+  /* 平板、大手機橫放：分頁、直接改的格子也要 44px 高 */
+  .tab {
+    height: 2.75rem;
+  }
+  .rail button,
+  .cell,
+  .calc {
+    min-height: 2.75rem;
+  }
+  /* 看起來還是 28px 的圓鈕，手指碰得到的是 44px */
+  input[type='range'] {
+    height: 44px;
+  }
+  input[type='range']::-webkit-slider-thumb {
+    width: 44px;
+    height: 44px;
+    margin-top: -19px;
+    border: 0;
+    box-shadow: none;
+    background: radial-gradient(circle, var(--surface) 7.5px, var(--primary) 8px 13.5px, transparent 14px);
+  }
+}
+/* 手指在滑桿的軌道上滑，多半是要捲頁面：只有圓鈕拉得動，要微調用兩邊的加減 */
+@media (pointer: coarse) {
+  input[type='range'] {
+    pointer-events: none;
+  }
+  input[type='range']::-webkit-slider-thumb {
+    pointer-events: auto;
+  }
+  input[type='range']::-moz-range-thumb {
+    pointer-events: auto;
+  }
+}
+/* 橫放的手機很矮，頂列不要一直佔著 */
+@media (max-height: 480px) {
+  .top {
+    position: static;
+  }
+  .echo {
+    top: 0;
+  }
+  .dock button {
+    grid-template-rows: 1.875rem auto;
+  }
+  .sheet {
+    max-height: calc(100dvh - var(--kb));
+  }
+  .gate {
+    padding-bottom: 24px;
+  }
+}
+@media (min-width: 53.76em) {
+  .only-m {
+    display: none !important;
+  }
+}
+/* 側邊的調倉試算收起來時，改放兩顆按鈕 */
+@media (min-width: 82.51em) {
+  .only-n {
+    display: none !important;
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --ink-3: var(--ink-2);
+    --line: color-mix(in srgb, var(--ink) 30%, transparent);
+    --line-2: color-mix(in srgb, var(--ink) 55%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+/* Windows 高對比：系統會把底色拿掉，靠顏色和底色分辨的東西要自己補回來 */
+@media (forced-colors: active) {
+  :root {
+    --own: CanvasText;
+    --ink: CanvasText;
+    --ink-2: CanvasText;
+    --ink-3: CanvasText;
+    --bench: GrayText;
+  }
+  .card,
+  .sheet,
+  .toast,
+  .ask,
+  .warnbox,
+  .result,
+  .tag {
+    border: 1px solid CanvasText;
+  }
+  .seg button[aria-pressed='true'],
+  .seg.tabs-in button[aria-pressed='true'],
+  .chip[aria-pressed='true'],
+  .tab[aria-current='page'],
+  .dock button[aria-current='page'],
+  .btn.primary {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  /* 打勾的圖示是背景圖，會被拿掉；滑桿的軌道也是 */
+  .check input,
+  .upd input[type='checkbox'] {
+    appearance: auto;
+  }
+  input[type='range']::-webkit-slider-runnable-track {
+    border: 1px solid CanvasText;
+  }
+  input[type='range']::-moz-range-track {
+    border: 1px solid CanvasText;
+  }
+  .chart text {
+    fill: CanvasText;
+  }
+  .chart text.on {
+    fill: var(--on-cat);
+  }
+  .ruler,
+  .bar {
+    outline: 1px solid CanvasText;
+  }
+  .ruler *,
+  .bar i,
+  .cat i,
+  .todo i,
+  .sync i,
+  .legend i,
+  .aims h3 i,
+  .chart svg,
+  .heat button {
+    forced-color-adjust: none;
+  }
+}

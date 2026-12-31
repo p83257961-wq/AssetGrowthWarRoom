@@ -19,7 +19,9 @@ import type { CloudPort } from './cloud';
 const app = getApps().length ? getApp() : initializeApp(FIREBASE);
 let auth: Auth;
 try {
-  auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence] });
+  auth = initializeAuth(app, {
+    persistence: [indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence],
+  });
 } catch {
   auth = getAuth(app);
 }
@@ -82,7 +84,9 @@ export function createPort(): CloudPort {
         const snap = await tx.get(ref);
         const { write, result } = fn(snap.exists() ? snap.data() : null);
         // 欄位名稱與型別維持舊版的寫法
-        const stamp = path[1].startsWith('asset-growth') ? { updatedAt: serverTimestamp(), updatedBy: auth.currentUser?.uid ?? 'anon' } : {};
+        const stamp = path[1].startsWith('asset-growth')
+          ? { updatedAt: serverTimestamp(), updatedBy: auth.currentUser?.uid ?? 'anon' }
+          : {};
         if (write) tx.set(ref, { ...write, ...stamp }, { merge: true });
         return result;
       });

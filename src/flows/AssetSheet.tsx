@@ -1,396 +1,734 @@
-import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, History, Pencil, Trash2 } from 'lucide-react';
 import { useApp } from '../ctx';
-import { defaultCurrency, fromTwd, orderedCategories, toTwd } from '../data/alloc';
-import { ASK_CASH, cashFlow, isCashLike, mainCash, touched } from '../data/close';
+import { defaultCurrency, orderedCategories } from '../data/alloc';
+import { dcaNext } from '../data/auto';
+import { removeAsset, saveAsset } from '../data/edit';
+import {
+  addDays,
+  amid,
+  digits,
+  gap,
+  int,
+  lead,
+  native,
+  parseAmount,
+  pctSigned,
+  secret,
+  today,
+  uid,
+  wan,
+} from '../data/format';
+import { TOO_SOON } from '../data/entry';
+import { saveVersion } from '../data/history';
+import { needOf } from '../data/money';
+import { isAuto } from '../data/qty';
+import { dayText, parseShares, priceText, sharesFrom } from '../data/quotes';
+import { fundTicker, pickFund, seenAt, type Fund, type Quote } from '../data/source';
+import { handOver } from '../data/targets';
+import { ABROAD, guessKind } from '../data/ticker';
 import { CASH, DEFAULT_CATEGORIES, EMERGENCY, type Asset, type Currency } from '../data/types';
-import { native, parseAmount, uid, wan } from '../data/format';
-import { AmountField, Check, Field, Seg, Sheet, cx, toast } from '../ui/kit';
+import { AmountField, Check, Field, GIVE_UP, Problem, Seg, Sheet, Zh, catName, confirm, toast } from '../ui/kit';
 import { useMask } from '../ui/prefs';
-import { MoneyQuestion, type Move } from './MoneyQuestion';
-import { dayText, fundTicker, getQuotes, guessTicker, isAuto, isFund, marketOf, parseShares, pickFund, priceText, roundValue, searchFunds, seenAt, sharesFrom, stopAuto, unitOf, type Fund, type Quote } from '../data/quotes';
-import { dcaStart } from '../data/auto';
+import {
+  NEW,
+  STOCKS,
+  badPct,
+  countFor,
+  formOf,
+  kindOf,
+  review,
+  startDraft,
+  type Draft,
+  type Kind,
+} from './asset/draft';
+import { convert } from './asset/convert';
+import { useFunds, useQuote, type Found } from './asset/lookup';
+import { DcaFields, DoubtBox, FundField, PctField, RuleFields } from './asset/Parts';
+import type { Answer } from '../data/quick';
+import { MoneyQuestion, briefOf, unsure } from './MoneyQuestion';
 
-const NEW = '＋ 新類別';
+/** 還沒有價格時，下面那行小字要說清楚卡在哪裡 */
+function whyNoPrice(d: Draft, k: Kind, quote: Found<Quote | null>, funds: Found<Fund[]>): string {
+  if (!d.name.trim()) return k.fund ? '先填基金名稱' : '先填代號，例如 VTI、2330、比特幣';
+  if (k.fund && !d.code)
+    return funds === 'load' ? '找基金中…' : funds === 'err' ? '現在連不上基金資料，等一下再試' : '先選對應的基金';
+  if (!k.market) {
+    // 代號沒錯、是類別選錯了，要直接講
+    const g = guessKind(d.name);
+    return g && g.category !== k.category
+      ? `${d.name.trim().toUpperCase()} 看起來是${catName(g.category)}，把類別改過來就抓得到`
+      : '代號看不懂，寫法像 VTI、2330、BTC';
+  }
+  if (quote === null) return `找不到 ${k.ticker.replace(/^F:[ST]\./, '')}，檢查一下代號`;
+  return quote === 'err' ? '現在抓不到價格，等一下再試' : '查價格中…';
+}
 
-export default function AssetSheet({ id, category, onClose }: { id?: string; category?: string; onClose: () => void }) {
-  const { a, g, m, setA, setG, demo } = useApp();
+export default function AssetSheet({
+  id,
+  category,
+  bought,
+  dca,
+  onClose,
+}: {
+  id?: string;
+  category?: string;
+  /** 從「買了新的一檔」來的：錢多半是帳裡的現金 */
+  bought?: boolean;
+  /** 從「新增定期定額」來的 */
+  dca?: boolean;
+  onClose: () => void;
+}) {
+  const { a, g, m, odd, dropOdd, edit, open, demo, recheck } = useApp();
   const mask = useMask();
-  const old = a.assets.find((x) => x.id === id);
-  const cats = [...new Set([...orderedCategories(a.assets, a.categoryOrder), ...a.categoryOrder, ...DEFAULT_CATEGORIES])];
-  const [cat, setCat] = useState(old?.category ?? category ?? cats[0]);
-  const [custom, setCustom] = useState('');
-  const [name, setName] = useState(old?.name ?? '');
-  const [cur, setCur] = useState<Currency>(old?.currency ?? defaultCurrency(old?.category ?? category ?? cats[0]));
-  const [value, setValue] = useState(old ? String(old.value) : '');
-  const [target, setTarget] = useState(old && old.targetPercent ? String(old.targetPercent) : '');
-  const [cap, setCap] = useState(old?.cap !== undefined ? String(old.cap) : '');
-  const [limit, setLimit] = useState(old?.sellLimit !== undefined ? String(old.sellLimit) : '');
-  const [noBuy, setNoBuy] = useState(!!old?.noBuy);
-  const [hold, setHold] = useState(!!old?.hold);
-  const [rules, setRules] = useState(old?.cap !== undefined || old?.sellLimit !== undefined || !!old?.noBuy || !!old?.hold);
-  const [picked, setPicked] = useState<Move | null>(null);
-  const [removing, setRemoving] = useState(false);
-  const [tried, setTried] = useState(false);
-  const [auto, setAuto] = useState(!!old && isAuto(old));
-  const [code, setCode] = useState(old?.liveCode && old.liveCode !== guessTicker(old) ? old.liveCode : '');
-  const [shares, setShares] = useState(old && isAuto(old) ? String(old.liveQty) : '');
-  const [quote, setQuote] = useState<Quote | null | 'load' | 'err'>('load');
-  const [funds, setFunds] = useState<Fund[] | 'load' | 'err'>('load');
-  const [kw, setKw] = useState('');
-  const [dca, setDca] = useState(!!old?.liveDca);
-  const [dcaDay, setDcaDay] = useState(String(old?.liveDca?.day ?? 6));
-  const [dcaRaw, setDcaRaw] = useState(old?.liveDca ? String(old.liveDca.amount) : '');
+  // 打開時的樣子要留著：存檔時只送出真的改過的欄位，別台裝置同時改的才不會被蓋掉
+  const [old, setOld] = useState(() => a.assets.find((x) => x.id === id));
+  const [doubt] = useState(() => odd.find((x) => x.id === id && x.from === (old?.livePx ?? 0)));
+  const [seen] = useState(a.refData.valuesAt);
+  const cats = [
+    ...new Set([...orderedCategories(a.assets, a.categoryOrder), ...a.categoryOrder, ...DEFAULT_CATEGORIES]),
+  ];
+  const [d, setD] = useState(() => {
+    const x = startDraft(old, category ?? cats[0], doubt);
+    // 原本扣款的帳戶已經移除了，要重新選
+    const from = a.assets.some((y) => y.id === x.dcaFrom) ? x.dcaFrom : '';
+    return { ...x, dcaFrom: from, dca: x.dca || !!dca };
+  });
+  const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
+  /** 自己選過類別，就不再從名稱猜 */
+  const [chose, setChose] = useState(!!old || !!category);
+  /** 只設定定期定額：三格就好，其他的收起來 */
+  const [brief, setBrief] = useState(!!old && !!dca && isAuto(old) && !doubt);
+  const [rules, setRules] = useState(!!old && (old.cap ?? old.sellLimit ?? (old.noBuy || old.hold)) !== undefined);
+  const [picked, setPicked] = useState<{ key: string; v: Answer } | null>(null);
+  const [removing, setRemoving] = useState<Answer | null>(null);
+  /** 刪掉之後，它的目標占比分給其他的 */
+  const [giveAim, setGiveAim] = useState(true);
+  /** 這一項剛剛在別台被刪掉了 */
+  const [lost, setLost] = useState(false);
+  /** 決定當成新的一項存回來：刪掉的時候錢多半換成了現金，要問清楚這次從哪裡來 */
+  const [back, setBack] = useState(false);
+  const [okCount, setOkCount] = useState('');
+  const [tick, setTick] = useState(0);
+  const [dirty, setDirty] = useState(false);
+  const [word, setWord] = useState('');
 
-  const finalCat = cat === NEW ? custom.trim() : cat;
-  const safe = finalCat === EMERGENCY;
-  /* 自動股價：代號留空就用名稱當代號 */
-  const byName = guessTicker({ category: finalCat, currency: cur, name });
-  const ticker = (code.trim() || byName).toUpperCase();
-  const market = marketOf({ category: finalCat, currency: cur, liveCode: ticker });
-  const fund = isFund({ category: finalCat }) || code.startsWith('F:');
-  const fits = finalCat !== CASH && !safe && (market !== null || auto || fund || ['美股ETF', '美股', '台股', '虛擬貨幣'].includes(finalCat));
-  const using = auto && fits;
-  // 抓不到新的就先用上次的價格
-  const px = quote && typeof quote === 'object' ? quote : old?.livePx && old.liveDay && old.liveCode === ticker ? { px: old.livePx, prev: old.livePrev, day: old.liveDay } : null;
-  const count = shares.trim() === '' ? 0 : parseShares(shares, old?.liveQty ?? 0);
-  useEffect(() => {
-    if (!using || !market || demo) return;
-    let live = true;
-    setQuote('load');
-    const at = old && !isAuto(old) && a.refData.valuesAt ? seenAt(a.refData.valuesAt) : undefined;
-    const id = setTimeout(() => {
-      void getQuotes([{ id: 'x', category: finalCat, currency: cur, liveCode: ticker }], at).then((r) => {
-        const q = r.get('x') ?? null;
-        if (!live) return;
-        setQuote(q);
-        // 第一次開啟：先用現在的市值反推股數
-        if (q && q !== 'err' && old && !isAuto(old) && old.value > 0) {
-          const worth = cur === old.currency ? old.value : cur === 'USD' ? old.value / m.fx : old.value * m.fx;
-          setShares((s) => s || String(sharesFrom(worth, q.then ?? q.px, market)));
-        }
-      });
-    }, 350);
-    return () => {
-      live = false;
-      clearTimeout(id);
-    };
-  }, [using, market, ticker, cur, finalCat]); // eslint-disable-line
-  /* 基金：用名稱找對應的級別 */
-  const word = kw.trim() || name.trim();
-  useEffect(() => {
-    if (!using || !fund || demo || word.length < 2) return;
-    let live = true;
-    setFunds('load');
-    const id = setTimeout(() => {
-      searchFunds(word)
-        .then((l) => {
-          if (!live) return;
-          setFunds(l);
-          const f = code ? undefined : pickFund(l, cur);
-          if (f) choose(f);
-        })
-        .catch(() => live && setFunds('err'));
-    }, 450);
-    return () => {
-      live = false;
-      clearTimeout(id);
-    };
-  }, [using, fund, word]); // eslint-disable-line
-  const choose = (f: Fund) => {
-    setCode(fundTicker(f));
-    if (f.cur !== cur) switchCur(f.cur as Currency);
-  };
-  const dcaAmount = parseAmount(dcaRaw);
-  const dcaN = Number(dcaDay);
-  const dcaBad = using && dca && (!(dcaAmount && dcaAmount > 0) || !(Number.isInteger(dcaN) && dcaN >= 1 && dcaN <= 31));
-  const v = using ? (px && count !== null ? roundValue(count * px.px, cur) : null) : value.trim() === '' ? 0 : parseAmount(value, old?.value ?? 0);
-  const num = (s: string) => (s.trim() === '' ? undefined : Number(s));
-  const t = num(target), c = num(cap), l = limit.trim() === '' ? undefined : parseAmount(limit);
-  const badPct = (x?: number) => x !== undefined && (!Number.isFinite(x) || x < 0 || x > 100);
-  const errors = [!name.trim() && '名稱', !finalCat && '類別', using ? (!market || !px) ? (fund ? '對應的基金' : '代號（要先抓得到股價）') : !(count && count > 0) && `${unitOf({ category: finalCat, currency: cur, liveCode: ticker })}數` : (v === null || v < 0) && '市值', badPct(t) && '目標占比（0–100）', badPct(c) && '上限（0–100）', l === null && '最多可賣', dcaBad && '定期定額的日期和金額'].filter(Boolean);
-  const twdEcho = (n: number) => `約 ${wan(n * m.fx)}台幣`;
-  const others = a.assets.filter((x) => x.id !== id && x.category !== EMERGENCY).reduce((s, x) => s + x.targetPercent, 0);
-  const sum = others + (safe ? 0 : t && Number.isFinite(t) ? t : 0);
-
-  /* 總資產因為這次編輯變多變少時，弄清楚是不是投資賺賠 */
-  const delta = v === null ? 0 : (cur === 'USD' ? v * m.fx : v) - (old ? toTwd(old, m.fx) : 0);
-  const tracked = g.records.length > 0 || a.snapshots.length > 0;
-  const asks = tracked && Math.abs(delta) >= ASK_CASH && (!old || isCashLike({ category: finalCat }));
-  const kind = picked ?? 'flow';
-  const cash = mainCash(a.assets.filter((x) => x.id !== id));
-
-  const save = () => {
-    setTried(true);
-    if (errors.length) return;
-    const next: Asset = {
-      ...stopAuto(old ?? ({} as Asset)), id: old?.id ?? uid(), category: finalCat, name: name.trim(), currency: cur, value: v as number, targetPercent: safe ? 0 : t ?? 0,
-      ...(using && px ? { liveCode: ticker, liveQty: count as number, livePx: px.px, liveDay: px.day, ...(px.prev ? { livePrev: px.prev } : {}) } : {}),
-      // 改日期時不能往回推，已經記過的月份不會再記一次
-      ...(using && dca && dcaAmount ? { liveDca: { day: dcaN, amount: dcaAmount, last: [old?.liveDca?.last ?? '', old?.liveDca?.day === dcaN ? '' : dcaStart(dcaN, m.now)].sort().pop() as string } } : {}),
-    };
-    delete next.cap;
-    delete next.sellLimit;
-    delete next.noBuy;
-    delete next.hold;
-    if (!safe) {
-      if (hold) next.hold = true;
-      if (c !== undefined) next.cap = c;
-      if (l !== undefined && l !== null) next.sellLimit = l;
-      if (noBuy) next.noBuy = true;
+  const k = kindOf(d, old);
+  const wasAuto = !!old && isAuto(old);
+  /** 價格由每天的抓價負責，這裡沿用手上的 */
+  const known: Quote | null =
+    k.same && old?.livePx && old.liveDay ? { px: old.livePx, prev: old.livePrev, day: old.liveDay } : null;
+  const quote = useQuote(
+    k.using && !!k.market && (!known || !!doubt),
+    { category: k.category, currency: d.cur, liveCode: k.ticker },
+    {
+      at: old && !wasAuto && seen ? seenAt(seen) : undefined,
+      last: k.same && doubt ? old : undefined,
+      demo: demo && m.today,
+      got: (q) => {
+        // 還沒有確切數量的（第一次打開自動更新、換了基金級別），用現在的市值反推
+        if (!old || k.same || d.typed || !(old.value > 0) || (wasAuto && !old.liveEst)) return;
+        const worth = d.cur === old.currency ? old.value : d.cur === 'USD' ? old.value / m.fx : old.value * m.fx;
+        set({ shares: String(sharesFrom(worth, q.then ?? q.px, k.market)) });
+      },
     }
-    const before = a.assets;
-    setA((s) => ({
-      assets: old ? s.assets.map((x) => (x.id === old.id ? next : x)) : [...s.assets, next],
-      categoryOrder: s.categoryOrder.includes(finalCat) ? s.categoryOrder : [...s.categoryOrder, finalCat],
-      ...(old?.value !== next.value ? { refData: touched(s.refData) } : {}),
-    }));
-    const fid = uid();
-    if (asks && kind === 'flow') setG((s) => ({ flows: [cashFlow(delta, old ? next.name : `新增 ${next.name}`, fid), ...s.flows] }));
-    toast(old ? '已儲存' : `已新增 ${next.name}`, () => {
-      setA((s) => ({ assets: old ? s.assets.map((x) => before.find((b) => b.id === x.id && x.id === old.id) ?? x) : s.assets.filter((x) => x.id !== next.id) }));
-      setG((s) => ({ flows: s.flows.filter((f) => f.id !== fid) }));
+  );
+  const got = quote && typeof quote === 'object' ? quote : null;
+  /** 代號沒錯、只是現在連不上：先用他填的價格存起來，連上之後會自己換成收盤價 */
+  const down = quote === 'err' && k.using && !k.fund && !!k.market && !known;
+  const hand = down ? parseAmount(d.each) : null;
+  // 價格怪怪的那檔，說「價格不對」就還是用舊的
+  const px: Quote | null =
+    known && (!doubt || d.verdict === 'wait')
+      ? known
+      : (got ?? (hand && hand > 0 ? { px: hand, day: addDays(today(), -5) } : null));
+  /** 用帳裡的錢買的：實際花了多少，和收盤價算出來的不一樣 */
+  const buying = !old && (!!bought || back || picked?.v.kind === 'swap');
+  const facts = { old, doubt: k.same ? doubt : undefined, px, fx: m.fx, down, buying };
+  const r = review(d, k, facts);
+  const base = old?.value ?? 0;
+  const choose = (f: Fund) => {
+    const code = fundTicker(f);
+    const back = wasAuto && old.liveCode === code;
+    set({
+      code,
+      ...convert(d, f.cur as Currency, m.fx, base),
+      ...(back ? { shares: countFor(old, doubt, d.verdict) } : {}),
     });
-    onClose();
   };
-  const worth = old ? toTwd(old, m.fx) : 0;
-  const del = (how?: Move) => {
+  const funds = useFunds(k.using && k.fund && !demo, word.trim() || d.name.trim(), (l) => {
+    const f = d.code ? undefined : pickFund(l, d.cur);
+    if (f) choose(f);
+  });
+  /** 新增時打了代號，就順便猜類別和幣別 */
+  const typeName = (name: string) => {
+    if (old || chose) return set({ name });
+    const g = guessKind(name);
+    set({ name, cat: g?.category ?? cats[0], cur: g?.currency ?? defaultCurrency(cats[0]) });
+  };
+
+  const others = a.assets
+    .filter((x) => x.id !== id && x.category !== EMERGENCY)
+    .reduce((s, x) => s + x.targetPercent, 0);
+  const sum = others + (k.safe || !Number.isFinite(r.target ?? 0) ? 0 : (r.target ?? 0));
+  const twin =
+    !old && d.name.trim()
+      ? a.assets.find(
+          (x) => (k.ticker && x.liveCode === k.ticker) || x.name.trim().toUpperCase() === d.name.trim().toUpperCase()
+        )
+      : undefined;
+  const checked = okCount === d.shares;
+  /** 新增時打的名字認不出是哪一檔：多半是存款帳戶，或沒有股價可以抓的東西 */
+  const strange = !old && k.using && !k.fund && !k.market && !d.code && d.name.trim().length > 1;
+  /** 帳裡已經有的，打了股數就是又買了一些：不要變成兩筆 */
+  const more = twin && isAuto(twin) && k.using && r.count > 0 ? twin : undefined;
+
+  /* 總資產因為這次編輯變多變少時，弄清楚錢從哪來 */
+  const tracked = g.records.length > 0 || a.snapshots.length > 0;
+  const skip = old ? [old.id] : [];
+  const q0 = tracked ? needOf(a.assets, r.net, m.fx, skip, old ?? ({ currency: d.cur } as Asset)) : null;
+  // 新增一檔多半是本來就有、現在才記進來；從「買了新的一檔」來的，才是用帳裡的錢買的
+  const q = q0 && !old && !bought && !back ? { ...q0, first: { kind: 'flow' as const } } : q0;
+  const key = q ? `${q.kind}${Math.sign(q.net)}` : '';
+  const ans: Answer = picked?.key === key ? picked.v : (q?.first ?? { kind: 'flow' });
+  const money = q && ans.kind !== 'fix' ? { net: q.net, src: { kind: ans.kind, with: ans.with } } : undefined;
+
+  const save = (more = false) => {
+    setTick((n) => n + 1);
+    if (r.errors.length || (r.off && !checked)) return;
+    if (unsure(q, ans)) return document.querySelector<HTMLElement>('.ask select')?.focus();
+    const f = formOf(d, k, r, facts, ans.kind === 'fix', m.now);
+    const undo = edit((b) => saveAsset(b, old?.id ?? uid(), old, f, money));
+    if (!undo) return setLost(true);
+    if (f.sure) recheck();
+    // 說「價格不對」的：先照舊的，下次抓到再看，不要一直提醒
+    const kept = !!doubt && k.same && d.verdict === 'wait' && !!old?.livePx;
+    if (kept) dropOdd(old.id);
+    const payer = a.assets.find((x) => x.id === f.dca?.from);
+    const plan =
+      f.dca && (old?.liveDca?.amount !== f.dca.amount || old?.liveDca?.day !== f.dca.day)
+        ? { ...f.dca, last: f.dca.start }
+        : null;
+    toast(
+      plan
+        ? `${gap(f.name)}每月 ${plan.day} 號買 ${secret(int(plan.amount))} 元，${payer ? `從「${payer.name}」扣` : '算外面存進來的'}，下次 ${dayText(dcaNext(plan))}`
+        : `${old ? `${gap(f.name)}已儲存` : `已新增${lead(f.name)}`}${kept ? `，先用 ${priceText(old.livePx as number)}` : ''}${q && !more ? `，${briefOf(q, ans, a.assets)}` : ''}`,
+      undo
+    );
+    if (more) open({ k: 'asset', category: chose ? k.category : undefined, bought, n: Date.now() });
+    else onClose();
+  };
+
+  const gone = -r.was;
+  const goneQ =
+    old && tracked && r.was >= 1
+      ? needOf(a.assets, { cash: 0, trade: 0, other: 0, [k.cashy ? 'cash' : 'trade']: gone }, m.fx, skip, old)
+      : null;
+  const del = (how?: Answer) => {
     if (!old) return;
-    // 還有市值的標的，刪掉前先問錢去哪了
-    if (!how && tracked && worth >= ASK_CASH) return setRemoving(true);
-    const at = a.assets.findIndex((x) => x.id === old.id);
-    const fid = uid();
-    const into = how === 'swap' ? cash : undefined;
-    const add = (list: Asset[], sign: 1 | -1) => list.map((x) => (into && x.id === into.id ? { ...x, value: Math.max(0, Math.round((x.value + sign * fromTwd(worth, x.currency, m.fx)) * 100) / 100) } : x));
-    setA((s) => ({ assets: add(s.assets.filter((x) => x.id !== old.id), 1), refData: touched(s.refData) }));
-    if (how === 'flow') setG((s) => ({ flows: [cashFlow(-worth, `移除 ${old.name}`, fid), ...s.flows] }));
-    toast(`已刪除 ${old.name}`, () => {
-      setA((s) => (s.assets.some((x) => x.id === old.id) ? {} : { assets: add([...s.assets.slice(0, at), old, ...s.assets.slice(at)], -1) }));
-      setG((s) => ({ flows: s.flows.filter((f) => f.id !== fid) }));
-    });
+    // 還有市值的，刪掉前先問錢去哪了
+    if (!how && goneQ) return setRemoving(goneQ.first);
+    if (how && unsure(goneQ, how)) return document.querySelector<HTMLElement>('.ask select')?.focus();
+    const wrong = how?.kind === 'fix';
+    const src = how && { kind: how.kind === 'fix' ? ('flow' as const) : how.kind, with: how.with };
+    // 通知過了就按不到復原：先留一份，之後還回得去
+    saveVersion(`刪除${lead(old.name)}之前`, g, a);
+    toast(
+      `已刪除${lead(old.name)}`,
+      edit((b) => {
+        const share = old.targetPercent > 0 && giveAim;
+        const assets = share ? handOver(b.a.assets, [old.id]) : b.a.assets;
+        return removeAsset({ ...b, a: { ...b.a, assets } }, old.id, src, wrong);
+      })
+    );
     onClose();
   };
-  /** 換幣別時金額跟著換算，台幣價值不變 */
-  const switchCur = (n: Currency) => {
-    if (n === cur) return;
-    const x = parseAmount(value, old?.value ?? 0);
-    const conv = (y: number) => String(n === 'USD' ? Math.round((y / m.fx) * 100) / 100 : Math.round(y * m.fx));
-    if (x) setValue(conv(x));
-    const y = limit.trim() ? parseAmount(limit) : null;
-    if (y) setLimit(conv(y));
-    setCur(n);
+
+  /** 買賣過的，到「記一筆」去：那裡可以填哪一天、實際花了多少 */
+  const trade = async () => {
+    if (!old || (dirty && !(await confirm(GIVE_UP)))) return;
+    onClose();
+    open({ k: 'update', focus: old.id });
   };
-  const peers = a.assets.filter((x) => x.category === old?.category);
-  const pi = peers.findIndex((x) => x.id === id);
-  const move = (d: -1 | 1) => {
-    const swap = peers[pi + d];
-    if (!old || !swap) return;
-    setA((s) => {
-      const list = [...s.assets];
-      const i = list.findIndex((x) => x.id === old.id), j = list.findIndex((x) => x.id === swap.id);
-      [list[i], list[j]] = [list[j], list[i]];
-      return { assets: list };
-    });
+  /** 不再定期定額 */
+  const stopPlan = () => {
+    if (!old) return;
+    const f = formOf({ ...d, dca: false }, k, r, facts, false, m.now);
+    toast(
+      `${gap(old.name)}不再定期定額`,
+      edit((b) => saveAsset(b, old.id, old, f))
+    );
+    onClose();
   };
+  const usd = d.cur === 'USD';
+  const priced = !px ? '' : hand ? '你填的' : `${dayText(px.day)} ${k.fund ? '淨值' : '收盤'}`;
+  const quantity = k.using ? (
+    <AmountField
+      label={`${k.unit}數`}
+      value={d.shares}
+      onChange={(shares) => set({ shares, typed: true })}
+      unit={k.unit}
+      base={old?.liveQty ?? 0}
+      was={k.same && d.verdict !== 'split' ? old?.liveQty : undefined}
+      parse={parseShares}
+      big
+      tail
+      first={!!old}
+      invalid={tick > 0 && r.noCount}
+      placeholder="例如 100"
+      echo={
+        px
+          ? (n) => (
+              <>
+                × {priceText(px.px)}（{priced}）＝ {mask(native(n * px.px, d.cur))}
+                {usd && <>，約 {mask(wan(n * px.px * m.fx))}</>}
+              </>
+            )
+          : undefined
+      }
+      hint={px ? `${usd ? 'US$' : 'NT$'} ${priceText(px.px)}（${priced}）` : whyNoPrice(d, k, quote, funds)}
+    />
+  ) : (
+    <AmountField
+      label={k.cashy ? '餘額' : '市值'}
+      value={d.value}
+      onChange={(value) => set({ value })}
+      unit={usd ? 'US$' : 'NT$'}
+      base={base}
+      was={old && d.cur === old.currency ? old.value : undefined}
+      big
+      first={!!old}
+      invalid={tick > 0 && r.noWorth}
+      echo={usd ? (n) => <>約 {mask(wan(n * m.fx))}</> : undefined}
+    />
+  );
+  const byHand = down && (
+    <AmountField
+      label={`一${k.unit}大概多少`}
+      value={d.each}
+      onChange={(each) => set({ each })}
+      unit={usd ? 'US$' : 'NT$'}
+      hint="現在抓不到價格，先用你填的；連上之後會自己換成收盤價"
+      invalid={tick > 0 && !(hand && hand > 0)}
+    />
+  );
+  const toggle = k.fits && (
+    <Check
+      checked={d.auto}
+      onChange={(auto) => set({ auto, ...(!auto && r.worth ? { value: String(r.worth) } : {}) })}
+      hint={d.auto ? `每天自動抓${k.fund ? '淨值' : '收盤價'}，市值不用自己填` : `填${k.unit}數就好，市值每天自動算`}
+    >
+      自動更新市值
+    </Check>
+  );
+  const sample = k.safe ? '定存' : k.category === CASH ? '台幣活存' : k.fund ? '基金全名' : 'VTI、2330';
+  const identity = (
+    <div className="g2">
+      <Field
+        label={old || k.cashy || k.fund ? '名稱' : '代號或名稱'}
+        bad={tick > 0 && !d.name.trim()}
+        hint={tick > 0 && !d.name.trim() ? '還沒填' : undefined}
+      >
+        {(i, h) => (
+          <input
+            id={i}
+            className="in"
+            aria-describedby={h}
+            data-first={old ? undefined : ''}
+            value={d.name}
+            maxLength={30}
+            placeholder={`例如${lead(sample)}`}
+            aria-required
+            aria-invalid={tick > 0 && !d.name.trim()}
+            onChange={(e) => typeName(e.target.value)}
+          />
+        )}
+      </Field>
+      <Field label="類別">
+        {(i) => (
+          <select
+            id={i}
+            className="in"
+            value={d.cat}
+            onChange={(e) => {
+              const cat = e.target.value;
+              setChose(true);
+              set({
+                cat,
+                ...(d.code.startsWith('F:') && STOCKS.includes(cat) ? { code: '' } : {}),
+                ...(!old && !d.value ? { cur: defaultCurrency(cat) } : {}),
+              });
+            }}
+          >
+            {[...new Set([...cats, d.cat]), NEW].map((x) => (
+              <option key={x} value={x}>
+                {x === NEW ? x : catName(x)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+    </div>
+  );
+  const needCode = k.using && !k.fund && !!d.name.trim() && (d.code !== '' || !k.byName || (!px && quote === null));
+
+  const plan = k.using && (
+    <DcaFields d={d} k={k} r={r} set={set} assets={a.assets} was={old?.liveDca?.amount} tried={tick > 0} only={brief} />
+  );
+  /** 還沒說是存款還是投資之前，下面這些都還用不到 */
+  const rest = (
+    <>
+      {quantity}
+      {byHand}
+      {buying && k.using && (
+        <AmountField
+          label="實際花了（選填）"
+          value={d.paid}
+          onChange={(paid) => set({ paid })}
+          unit={usd ? 'US$' : 'NT$'}
+          optional
+          placeholder={r.worth ? `約 ${mask(digits(r.avg ? r.avg * r.count : r.worth, usd ? 2 : 0))}` : ''}
+          invalid={tick > 0 && r.badPaid}
+          hint={r.avg ? '沒填就用股數 × 平均成本算' : '照成交單填，帳戶才會扣得剛好。沒填就用收盤價算'}
+        />
+      )}
+      {buying && k.using && (
+        <Field label="哪一天買的" bad={d.day > today()} hint={d.day > today() ? TOO_SOON : undefined}>
+          {(i, h) => (
+            <input
+              id={i}
+              className="in"
+              type="date"
+              min={`${m.cur}-01`}
+              max={today()}
+              aria-describedby={h}
+              aria-invalid={d.day > today()}
+              value={d.day}
+              onChange={(e) => set({ day: e.target.value || today() })}
+            />
+          )}
+        </Field>
+      )}
+      {toggle}
+      {k.using && k.fund && <FundField code={d.code} funds={funds} word={word} setWord={setWord} choose={choose} />}
+      {needCode && (
+        <Field
+          label="代號"
+          bad={!k.market && d.code.trim() !== ''}
+          hint={!k.market && d.code.trim() !== '' ? '代號看不懂，寫法像 VTI、2330' : undefined}
+        >
+          {(i, h) => (
+            <input
+              id={i}
+              className="in"
+              value={d.code}
+              maxLength={10}
+              autoCapitalize="characters"
+              autoComplete="off"
+              aria-describedby={h}
+              aria-invalid={!k.market && d.code.trim() !== ''}
+              placeholder={k.byName || (usd ? '例如 VTI' : '例如 0050')}
+              onChange={(e) => set({ code: e.target.value })}
+            />
+          )}
+        </Field>
+      )}
+      {old && identity}
+      {d.cat === NEW && (
+        <Field label="新類別名稱">
+          {(i) => (
+            <input
+              id={i}
+              className="in"
+              value={d.custom}
+              maxLength={12}
+              placeholder="例如房產"
+              aria-required
+              aria-invalid={tick > 0 && !d.custom.trim()}
+              onChange={(e) => set({ custom: e.target.value })}
+            />
+          )}
+        </Field>
+      )}
+      <div className="g2">
+        <div className="field">
+          <span className="lb">幣別</span>
+          {k.fixed ? (
+            <p className="note pad">{`${usd ? '美元' : '台幣'}，跟著${k.fund ? '基金' : '代號'}走`}</p>
+          ) : (
+            <Seg
+              full
+              label="幣別"
+              value={d.cur}
+              onChange={(cur) => set(convert(d, cur, m.fx, base))}
+              options={[
+                { v: 'TWD', label: '台幣' },
+                { v: 'USD', label: '美元' },
+              ]}
+            />
+          )}
+        </div>
+        {k.safe ? (
+          <div className="field">
+            <span className="lb">目標占比</span>
+            <p className="note pad">緊急備用金不列入配置</p>
+          </div>
+        ) : (
+          <PctField
+            label="目標占比"
+            value={d.target}
+            onChange={(target) => set({ target })}
+            bad={badPct(r.target) || sum > 100.05}
+            placeholder={k.cashy ? '0' : ''}
+            hint={
+              badPct(r.target)
+                ? '請填 0 到 100'
+                : r.target === undefined && !k.cashy
+                  ? `還沒決定可以先空著；其他加起來 ${Number(others.toFixed(1))}%`
+                  : `全部加起來 ${Number(sum.toFixed(1))}%`
+            }
+          />
+        )}
+      </div>
+      {k.using && (
+        <AmountField
+          label="平均成本（選填）"
+          value={d.avg}
+          onChange={(avg) => set({ avg })}
+          unit={usd ? 'US$' : 'NT$'}
+          optional
+          placeholder={px ? `現在是 ${priceText(px.px)}` : ''}
+          echo={px ? (n) => <>買進至今 {pctSigned((px.px / n - 1) * 100)}，只看價格</> : undefined}
+          hint={`一${k.unit}多少錢。填了就看得到買進至今賺賠多少，之後再買，平均成本會自動重算`}
+        />
+      )}
+      {plan}
+      {!k.safe &&
+        (rules ? (
+          <RuleFields d={d} k={k} r={r} set={set} fx={m.fx} />
+        ) : (
+          <button type="button" className="btn quiet flush" onClick={() => setRules(true)}>
+            設定上限與調整限制 <ChevronDown size="1rem" />
+          </button>
+        ))}
+      {old && wasAuto && g.trades.some((t) => t.asset === old.id) && (
+        <button
+          type="button"
+          className="btn quiet flush"
+          onClick={() => open({ k: 'flows', tab: 'trades', asset: old.id })}
+        >
+          <History size="1rem" /> 看這一檔的買賣紀錄
+        </button>
+      )}
+    </>
+  );
+  const full = (
+    <>
+      {doubt && k.same ? (
+        <DoubtBox d={d} k={k} set={set} doubt={doubt} old={old} />
+      ) : (
+        old?.liveEst &&
+        k.using && (
+          <p className="note">
+            <Zh>{`${k.unit}數是用市值推算的。改成${k.fund ? '基金平台' : '券商'}上的數字最準。`}</Zh>
+          </p>
+        )
+      )}
+      {!old && identity}
+      {strange && (
+        <div className="ask">
+          <span>{amid(d.name)}不是股票、ETF 或加密貨幣的代號。它是：</span>
+          <div className="two">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setChose(true);
+                set({ cat: CASH, cur: ABROAD.test(d.name) ? 'USD' : 'TWD' });
+              }}
+            >
+              存款、現金帳戶
+            </button>
+            <button type="button" className="btn" onClick={() => set({ auto: false })}>
+              別的投資
+            </button>
+          </div>
+        </div>
+      )}
+      {!strange && rest}
+    </>
+  );
 
   return (
     <Sheet
-      title={old ? old.name || '未命名' : '新增資產'}
+      title={
+        brief && old
+          ? `${gap(old.name)}定期定額`
+          : old
+            ? `${k.safe ? '緊急備用金：' : ''}${old.name || '未命名'}`
+            : back
+              ? `把${amid(d.name)}加回來`
+              : k.safe
+                ? '記緊急備用金'
+                : '新增資產'
+      }
       onClose={onClose}
+      dirty={dirty}
       head={
-        old && peers.length > 1 ? (
+        old && wasAuto && !brief && !doubt ? (
+          <button className="btn sm quiet" onClick={() => void trade()}>
+            <Pencil size="1rem" /> 記買賣
+          </button>
+        ) : undefined
+      }
+      pinned={
+        removing && goneQ ? (
           <>
-            <button className="icon" disabled={pi <= 0} onClick={() => move(-1)} aria-label="往上移" title="在清單裡往上移">
-              <ArrowUp size={18} />
-            </button>
-            <button className="icon" disabled={pi >= peers.length - 1} onClick={() => move(1)} aria-label="往下移" title="在清單裡往下移">
-              <ArrowDown size={18} />
-            </button>
+            <MoneyQuestion
+              q={goneQ}
+              what={old?.name ?? ''}
+              assets={a.assets}
+              value={removing}
+              onChange={setRemoving}
+              gone
+            />
+            {old && old.targetPercent > 0 && (
+              <Check checked={giveAim} onChange={setGiveAim} hint="不分的話，目標加起來就不到 100%">
+                目標 {Number(old.targetPercent.toFixed(1))}% 照比例分給其他的
+              </Check>
+            )}
           </>
+        ) : lost ? (
+          <div className="warnbox act">
+            這一項剛剛在另一台裝置被刪掉了。
+            <button
+              className="link"
+              onClick={() => {
+                setOld(undefined);
+                setLost(false);
+                setBack(true);
+                setTick(0);
+              }}
+            >
+              當成新的一項加回來
+            </button>
+          </div>
+        ) : tick > 0 && r.errors.length ? (
+          <Problem list={r.errors} tick={tick} />
+        ) : r.off && !r.errors.length ? (
+          <div className="ask">
+            <span>
+              算出來是 {mask(wan((r.worth as number) * r.rate))}，和原本的 {mask(wan(r.was))}差很多。{k.unit}
+              數沒打錯嗎？
+            </span>
+            <Check checked={checked} onChange={(on) => setOkCount(on ? d.shares : '')}>
+              沒錯，就是這個{k.unit}數
+            </Check>
+          </div>
+        ) : twin ? (
+          <div className="warnbox">
+            帳裡已經有{amid(twin.name)}了，再新增會變成兩筆。
+            {!more && (
+              <button className="link" onClick={() => open({ k: 'asset', id: twin.id })}>
+                改原本那一筆
+              </button>
+            )}
+          </div>
+        ) : q ? (
+          <MoneyQuestion
+            key={key}
+            tried={tick > 0}
+            q={q}
+            what={old ? old.name : d.name.trim() || '這筆'}
+            assets={a.assets}
+            value={ans}
+            onChange={(v) => setPicked({ key, v })}
+            canFix={!!old && q.kind === 'trade'}
+            fresh={!old}
+          />
         ) : undefined
       }
       footer={
-        <>
-          {old && (
-            <button className="btn quiet danger" onClick={() => del()}>
-              <Trash2 size={16} /> 刪除
-            </button>
-          )}
+        removing ? (
           <div className="end">
-            <button className="btn primary" onClick={save}>
-              {old ? '儲存' : '新增'}
+            <button className="btn" onClick={() => setRemoving(null)}>
+              不要刪
+            </button>
+            <button className="btn primary danger" onClick={() => del(removing)}>
+              刪除{lead(old?.name ?? '')}
             </button>
           </div>
-        </>
+        ) : brief ? (
+          <>
+            {old?.liveDca && (
+              <button className="btn quiet danger" onClick={stopPlan}>
+                不再定期定額
+              </button>
+            )}
+            <div className="end">
+              <button className="btn primary" onClick={() => save()}>
+                儲存
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            {old && (
+              <button className="btn quiet danger" onClick={() => del()}>
+                <Trash2 size="1rem" /> 刪除
+              </button>
+            )}
+            <div className="end">
+              {!old && !k.safe && !more && (
+                <button className="btn" onClick={() => save(true)}>
+                  存了再加一項
+                </button>
+              )}
+              {more ? (
+                <button
+                  className="btn primary"
+                  onClick={() => {
+                    onClose();
+                    open({
+                      k: 'update',
+                      draft: { [more.id]: `+${d.shares.trim().replace(/^\+/, '')}` },
+                      focus: more.id,
+                    });
+                  }}
+                >
+                  改成記一筆：買{amid(more.name)}
+                </button>
+              ) : (
+                <button className="btn primary" disabled={r.off && !checked} onClick={() => save()}>
+                  {old ? '儲存' : '新增'}
+                </button>
+              )}
+            </div>
+          </>
+        )
       }
     >
-      {removing && (
-        <div className="ask" role="alert">
-          <span>這 <b>{mask(wan(worth))}</b> 去哪了？</span>
-          <div className="g2" style={{ gap: 8 }}>
-            <button className="btn" onClick={() => del('swap')}>{cash ? `換成現金，加到 ${cash.name}` : '換成別的資產'}</button>
-            <button className="btn" onClick={() => del('flow')}>拿出帳本了</button>
-          </div>
-          <span className="note">選對了，報酬率才不會把它當成虧損。</span>
-        </div>
-      )}
       <form
-        className="stack"
+        className="stack form"
+        onChange={() => setDirty(true)}
         onSubmit={(e) => {
           e.preventDefault();
           save();
         }}
       >
-        {using ? (
-          <AmountField
-            label={`${unitOf({ category: finalCat, currency: cur, liveCode: ticker })}數`}
-            value={shares}
-            onChange={setShares}
-            unit={unitOf({ category: finalCat, currency: cur, liveCode: ticker })}
-            base={old?.liveQty ?? 0}
-            min={1e-8}
-            parse={parseShares}
-            big
-            first={!!old}
-            placeholder="100"
-            echo={px ? (n) => <>× {priceText(px.px)}（{dayText(px.day)} {fund ? '淨值' : '收盤'}）＝ {mask(native(n * px.px, cur))}{cur === 'USD' && `，約 ${mask(wan(n * px.px * m.fx))}`}</> : undefined}
-            hint={
-              px ? `${cur === 'USD' ? 'US$' : 'NT$'} ${priceText(px.px)}（${dayText(px.day)} ${fund ? '淨值' : '收盤'}）`
-              : fund && !code ? (funds === 'load' ? '找基金中…' : funds === 'err' ? '現在連不上基金資料，等一下再試' : '先選對應的基金')
-              : !market ? '填對代號才抓得到股價，例如 VTI、0050、BTC'
-              : quote === null ? `找不到 ${ticker.replace(/^F:[ST]\./, '')}，檢查一下`
-              : quote === 'err' ? '現在抓不到價格，等一下再試'
-              : '查價格中…'
-            }
-          />
+        {brief ? (
+          <>
+            <p className="note">
+              <Zh>{`這裡只記帳，扣款還是${k.fund ? '基金平台' : '券商'}在做。每個月到了那天，隔天自動加${k.unit}數，照收盤價估；遇到假日算下一個交易日。`}</Zh>
+            </p>
+            {plan}
+            <button type="button" className="btn quiet flush" onClick={() => setBrief(false)}>
+              看{amid(old?.name ?? '')}的其他設定 <ChevronDown size="1rem" />
+            </button>
+          </>
         ) : (
-          <AmountField label="市值" value={value} onChange={setValue} unit={cur === 'USD' ? 'US$' : 'NT$'} base={old?.value ?? 0} big first={!!old} echo={cur === 'USD' ? twdEcho : undefined} />
+          full
         )}
-        {fits && (
-          <Check
-            checked={auto}
-            onChange={(on) => {
-              setAuto(on);
-              if (!on && v) setValue(String(v));
-            }}
-            hint={auto ? `每天自動抓${fund ? '淨值' : '收盤價'}，市值不用自己填` : `填${fund ? '單位數' : '股數'}就好，市值每天自動算`}
-          >
-            自動更新市值
-          </Check>
-        )}
-        {using && fund && (
-          <Field label="對應的基金" hint={Array.isArray(funds) && funds.length > 1 ? '同一檔基金有很多級別，選對帳單上的那一個' : undefined}>
-            {(i) =>
-              Array.isArray(funds) && funds.length > 0 ? (
-                <select id={i} className="in" value={code.slice(2)} onChange={(e) => { const f = funds.find((x) => x.id === e.target.value); if (f) choose(f); }}>
-                  {!funds.some((f) => f.id === code.slice(2)) && <option value={code.slice(2)}>{code ? '目前設定的這檔' : '請選擇'}</option>}
-                  {funds.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                </select>
-              ) : (
-                <input id={i} className="in" value={kw} placeholder={funds === 'load' ? '找基金中…' : funds === 'err' ? '現在連不上，等一下再試' : '打基金全名或關鍵字'} onChange={(e) => setKw(e.target.value)} />
-              )
-            }
-          </Field>
-        )}
-        {asks && (old ? <MoneyQuestion what={old.name} delta={delta} value={kind} onChange={setPicked} /> : (
-          <div className="ask" role="group" aria-label="這筆資產的來源">
-            <span>這 <b className="nb">{mask(wan(delta))}</b> 是</span>
-            <Seg<Move> full label="來源" value={kind} onChange={setPicked} options={[{ v: 'flow', label: '新放進帳本的' }, { v: 'swap', label: '用帳內的錢買的' }]} />
-            <span className="note">{kind === 'flow' ? '包含以前就有、現在才補記的。會記成投入，不算投資獲利' : '記得把付錢的那個帳戶也改掉，總資產才不會重複'}</span>
-          </div>
-        ))}
-        {using && !fund && (code !== '' || !byName || quote === null) && (
-          <Field label="代號" bad={!market && code.trim() !== ''} hint={!market && code.trim() !== '' ? '看不懂這個代號' : undefined}>
-            {(i) => <input id={i} className="in" value={code} maxLength={10} autoCapitalize="characters" autoComplete="off" placeholder={byName || (cur === 'TWD' ? '0050' : 'VTI')} onChange={(e) => setCode(e.target.value)} />}
-          </Field>
-        )}
-        <div className="g2">
-          <Field label="名稱">{(i) => <input id={i} className="in" data-first={old ? undefined : ''} value={name} maxLength={30} placeholder="VTI" aria-invalid={tried && !name.trim()} onChange={(e) => setName(e.target.value)} />}</Field>
-          <div className="field">
-            <span className="lb">幣別</span>
-            <Seg full label="幣別" value={cur} onChange={switchCur} options={[{ v: 'TWD', label: '台幣' }, { v: 'USD', label: '美元' }]} />
-          </div>
-        </div>
-        <div className="g2">
-          <Field label="類別">
-            {(i) => (
-              <select
-                id={i}
-                className="in"
-                value={cat}
-                onChange={(e) => {
-                  setCat(e.target.value);
-                  if (code.startsWith('F:') && ['美股ETF', '美股', '台股', '虛擬貨幣'].includes(e.target.value)) setCode('');
-                  if (!old && !value) setCur(defaultCurrency(e.target.value));
-                }}
-              >
-                {[...cats, NEW].map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-            )}
-          </Field>
-          {cat === NEW ? (
-            <Field label="新類別名稱">{(i) => <input id={i} className="in" value={custom} maxLength={12} placeholder="房產" onChange={(e) => setCustom(e.target.value)} />}</Field>
-          ) : safe ? (
-            <div className="field">
-              <span className="lb">目標占比</span>
-              <p className="note" style={{ paddingTop: 9 }}>緊急備用金不列入配置</p>
-            </div>
-          ) : (
-            <Field label="目標占比" reserve bad={badPct(t) || sum > 100.05} hint={badPct(t) ? '請填 0 到 100' : `全部加起來 ${Number(sum.toFixed(1))}%`}>
-              {(i, h) => (
-                <div className="affix end">
-                  <span>%</span>
-                  <input id={i} className="in" inputMode="decimal" autoComplete="off" value={target} placeholder="0" aria-describedby={h} aria-invalid={badPct(t)} onChange={(e) => setTarget(e.target.value)} />
-                </div>
-              )}
-            </Field>
-          )}
-        </div>
-        {using && (
-          <>
-            <Check checked={dca} onChange={setDca} hint={`扣款隔天自動加${fund ? '單位數' : '股數'}，並記成投入`}>
-              每月定期定額
-            </Check>
-            {dca && (
-              <div className="g2">
-                <Field label="每月幾號" reserve bad={!(Number.isInteger(dcaN) && dcaN >= 1 && dcaN <= 31)} hint={Number.isInteger(dcaN) && dcaN >= 1 && dcaN <= 31 ? (dcaN > 28 ? '小月會算在最後一天' : '') : '請填 1 到 31'}>
-                  {(i, h) => <input id={i} className="in" inputMode="numeric" aria-describedby={h} value={dcaDay} onChange={(e) => setDcaDay(e.target.value.trim())} />}
-                </Field>
-                <AmountField label="每次扣款" value={dcaRaw} onChange={setDcaRaw} min={1} placeholder="5000" />
-              </div>
-            )}
-          </>
-        )}
-        {!safe && !rules && (
-          <button type="button" className="btn quiet" style={{ justifySelf: 'start', marginLeft: -14 }} onClick={() => setRules(true)}>
-            設定上限與調倉限制
-          </button>
-        )}
-        {!safe && rules && (
-          <>
-            <div className="hr" />
-            <div className="g2">
-              <Field label="占比上限" reserve bad={badPct(c)} hint="超過就在總覽提醒">
-                {(i, h) => (
-                  <div className="affix end">
-                    <span>%</span>
-                    <input id={i} className="in" inputMode="decimal" autoComplete="off" value={cap} placeholder="不設" aria-describedby={h} aria-invalid={badPct(c)} onChange={(e) => setCap(e.target.value)} />
-                  </div>
-                )}
-              </Field>
-              <AmountField label="調倉最多可賣" value={limit} onChange={setLimit} unit={cur === 'USD' ? 'US$' : 'NT$'} hint="留空不限，0 是不賣" echo={cur === 'USD' ? twdEcho : undefined} placeholder="不限" optional />
-            </div>
-            <Check checked={noBuy} onChange={setNoBuy} hint="低於目標時，把錢補到別的標的">
-              不再加碼
-            </Check>
-            <Check checked={hold} onChange={setHold} hint="試算時不買也不賣">
-              完全不動
-            </Check>
-          </>
-        )}
-        {tried && errors.length > 0 && <div className={cx('warnbox')} role="alert">請檢查：{errors.join('、')}</div>}
         <button type="submit" hidden />
       </form>
     </Sheet>

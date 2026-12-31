@@ -1,273 +1,393 @@
-import { Fragment, useMemo, useState } from 'react';
-import { Plus } from 'lucide-react';
-import { useApp } from '../ctx';
-import { yearOf } from '../data/calc';
-import { axisMonth, monthName, pct, pctSigned, wan, wanSigned } from '../data/format';
-import { Amt, Seg, cx, useMobile } from '../ui/kit';
-import { TrendChart, type Pt } from '../ui/charts';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useApp, useLanding } from '../ctx';
+import { benchReturn, loadBench, type Bench } from '../data/bench';
+import { IMPORTED, yearsBack, type SeriesRow } from '../data/calc';
+import {
+  axisMonth,
+  axisWan,
+  endName,
+  gap,
+  monthName,
+  pct,
+  pctSigned,
+  remain,
+  wan,
+  wanSigned,
+  ymdOf,
+} from '../data/format';
+import { Amt, Deck, Line, Seg, Unit, Zh, cx, useMobile } from '../ui/kit';
+import { TrendChart, type Extra, type Pt } from '../ui/charts';
+import { Blank } from '../ui/mark';
 import { useMask } from '../ui/prefs';
 import LegacyNotice from '../flows/LegacyNotice';
+import ByAsset from './perf/ByAsset';
+import Heat from './perf/Heat';
+import Records from './perf/Records';
+import Years from './perf/Years';
 
-type Metric = 'total' | 'source' | 'cum' | 'rate' | 'drop';
-const HELP: Record<Metric, string> = {
-  total: '每個月底的總資產。空心圓點是有寫備註的月份。',
-  source: '藍色是你放進來的本金（含開始記錄時就有的），上面那段是市場幫你賺的。',
-  cum: '排除存提款的影響，只看投資本身賺多少（TWR）。',
-  rate: '每個月的投資報酬，已扣掉當月存提款。沒更新的月份不計。',
-  drop: '每個月離歷史最高點差多少。',
+type Metric = 'cum' | 'source' | 'drop';
+const DASH = [undefined, '7 5'];
+const toneOf = (v: number) => (v >= 0 ? 'up' : 'down');
+
+/** 大盤的走勢，拿來比。下載失敗就不比 */
+function useBench(since: string | undefined, demo: boolean) {
+  const [bench, setBench] = useState<Bench[]>([]);
+  useEffect(() => {
+    if (demo || !since) return;
+    let live = true;
+    void loadBench(since).then((l) => live && setBench(l));
+    return () => {
+      live = false;
+    };
+  }, [since, demo]);
+  return { bench, mate: bench.find((b) => b.key === '0050') ?? bench[0] };
+}
+
+/** 到每個月為止一共存進來多少（含開始記錄時就有的）、更正過多少。
+    沒更新的月份，存提款等有更新時一起算，才不會多出假的虧損 */
+const paidIn = (all: SeriesRow[]) => {
+  let [put, fix, wait, mend] = [all[0]?.totalAssets ?? 0, 0, 0, 0];
+  return all.map((r, i) => {
+    if (i) [wait, mend] = [wait + r.netFlow, mend + r.fixed];
+    if (!r.stale) [put, fix, wait, mend] = [put + wait, fix + mend, 0, 0];
+    return { put, fix };
+  });
 };
 
-export default function Perf() {
-  const { m, open } = useApp();
+/** 看多長：今年、近一年、近兩年、全部 */
+type Range = 'ytd' | 12 | 24 | 0;
+
+function Chart({ bench }: { bench: Bench[] }) {
+  const { m, open, spot } = useApp();
   const mask = useMask();
   const mobile = useMobile();
-  const [metric, setMetric] = useState<Metric>('total');
-  const [range, setRange] = useState<12 | 24 | 0>(0);
-  const [year, setYear] = useState('all');
-  const [more, setMore] = useState(false);
+  const top = useRef<HTMLDivElement>(null);
+  // 手機上圖在重點的下面：從總覽點「今年以來」過來，直接捲到那張圖，才看得到剛剛點的那個數字
+  useEffect(() => {
+    if ((spot === 'ytd' || spot === 'drop') && matchMedia('(max-width: 53.75em)').matches)
+      top.current?.scrollIntoView({ block: 'start' });
+  }, [spot]);
+  // 從總覽「離最高點」「今年以來」點過來的，直接看那一張
+  const [metric, setMetric] = useState<Metric>(spot === 'drop' ? 'drop' : 'cum');
+  const [range, setRange] = useState<Range>(spot === 'ytd' ? 'ytd' : 0);
   const y = m.now.getFullYear();
+  const all = m.series;
+  const end = all[all.length - 1];
+  /* 起點和上面寫的「近一年」「今年」是同一天，數字才會一樣 */
+  const ytd = m.years.find((r) => r.year === String(y))?.startDay;
+  const start =
+    range === 'ytd' ? (all.find((r) => r.day === ytd) ?? all[0]) : range ? yearsBack(all, range / 12) : all[0];
+  const first = all.indexOf(start);
+  const contrib = useMemo(() => paidIn(all), [all]);
+  /** 投資賺賠：總資產扣掉存進來的本金和更正 */
+  const made = (i: number) => all[i].totalAssets - contrib[i].put - contrib[i].fix;
+  const rows = all.slice(first);
+  const base = 1 + start.cumRate / 100;
+  const val = (r: SeriesRow) =>
+    metric === 'cum' ? ((1 + r.cumRate / 100) / base - 1) * 100 : metric === 'drop' ? r.drawdown : r.totalAssets;
+  const pts: Pt[] = rows.map((r) => ({
+    key: r.month,
+    v: val(r),
+    live: r.live,
+    stale: r.stale,
+    mark: metric === 'source' && !!r.note && r.note !== IMPORTED,
+  }));
+  const extra: Extra[] =
+    metric !== 'cum'
+      ? []
+      : bench.map((b, k) => ({
+          name: b.name,
+          dash: DASH[k],
+          points: rows.map((r) => (r === start ? 0 : benchReturn(b, start.day, r.day))),
+        }));
+  const fall = mask(wan((m.total - m.reserve) * 0.3));
+  const HELP: Record<Metric, string> = {
+    cum: '不算存提款，只看投資本身賺多少。',
+    source: '下面那段是你存進來的本金（含開始記錄時就有的），上面那段是投資賺的。',
+    drop: `每個月底離最高點差多少，不算存提款；月中跌得更深的看不出來。現在如果跌 30%，約少 ${fall}。`,
+  };
+  /** 跨年的那一段，頭尾都寫年份 */
+  const day = (d: string) => ymdOf(d, start.day.startsWith(String(y)) ? y : 0);
+  const till = (r: SeriesRow) => (r.live ? '今天' : day(r.day));
+  const label = (r: SeriesRow) =>
+    metric === 'cum'
+      ? r === start
+        ? `從 ${day(start.day)} 算起`
+        : `${day(start.day)} 到${r.live ? '今天' : ` ${day(r.day)}`}`
+      : r.live
+        ? '現在'
+        : `${monthName(r.month, y)}底`;
+  /** 到這一天為止有大筆存提款、不知道當天的總資產：算出來的是約略值 */
+  const about = (r: SeriesRow) =>
+    all.some((x) => x.loose && x.day <= r.day && (metric === 'drop' || x.day > start.day)) ? '約 ' : '';
+  const text = (r: SeriesRow) =>
+    metric === 'source'
+      ? mask(wan(r.totalAssets))
+      : about(r) + (metric === 'drop' ? pct(r.drawdown) : pctSigned(val(r)));
+  const readout = (i: number) => {
+    const r = rows[i];
+    const { fix } = contrib[first + i];
+    const gain = made(first + i);
+    return (
+      <>
+        <span>{label(r)}</span>
+        <b className={cx(metric === 'drop' && r.drawdown < -0.05 && 'down')}>
+          {metric === 'source' ? (
+            <Amt v={r.totalAssets} />
+          ) : metric === 'drop' && r.drawdown >= -0.05 ? (
+            '就在高點'
+          ) : (
+            text(r)
+          )}
+        </b>
+        {metric === 'source' && (
+          <span>
+            本金 {mask(wan(remain(r.totalAssets, gain, fix)))}
+            {Math.abs(fix) >= 500 && `、更正 ${mask(wanSigned(fix))}`}、賺賠 {mask(wanSigned(gain))}
+          </span>
+        )}
+        {metric === 'cum' && r !== start && (
+          <span className="nb">
+            {gain >= made(first) ? '賺' : '賠'} {mask(wan(Math.abs(gain - made(first))))}
+          </span>
+        )}
+        {r.stale && <span>那個月沒更新</span>}
+        {r.est && <span>價格還沒定案，暫估的</span>}
+        {r.note && r.note !== IMPORTED && <span>{r.note}</span>}
+      </>
+    );
+  };
+  const NAME: Record<Metric, string> = { cum: '累積報酬', source: '錢從哪來', drop: '離最高點' };
+  /** 唸給螢幕閱讀器聽的 */
+  const WHAT: Record<Metric, string> = { cum: '累積報酬', source: '本金和賺賠', drop: '離最高點多少' };
+  return (
+    <>
+      <div className="bar-h" ref={top}>
+        <div className="segwrap">
+          <Seg<Metric>
+            tabs
+            label="看什麼"
+            value={metric}
+            onChange={setMetric}
+            options={(['cum', 'source', 'drop'] as const).map((v) => ({ v, label: NAME[v] }))}
+          />
+        </div>
+        {all.length > 2 && (
+          <div className="end">
+            <Seg<Range>
+              label="期間"
+              value={range}
+              onChange={setRange}
+              options={[
+                { v: 'ytd', label: '今年' },
+                ...(all.length > 12 ? [{ v: 12 as const, label: '1 年' }] : []),
+                ...(all.length > 24 ? [{ v: 24 as const, label: '2 年' }] : []),
+                { v: 0, label: '全部' },
+              ]}
+            />
+          </div>
+        )}
+      </div>
+      <TrendChart
+        key={metric}
+        points={pts}
+        kind={metric === 'drop' ? 'drop' : 'line'}
+        zero
+        under={
+          metric === 'source'
+            ? { points: contrib.slice(first).map((x) => x.put + x.fix), name: '存進來的本金' }
+            : undefined
+        }
+        extra={extra}
+        color={metric === 'drop' ? 'var(--down)' : undefined}
+        height={mobile ? 220 : 260}
+        tick={axisMonth}
+        prefer={(k) => k.endsWith('-01')}
+        axis={(v) => (metric === 'source' ? mask(axisWan(v)) : `${v < 0 ? '−' : ''}${Number(Math.abs(v).toFixed(1))}%`)}
+        summary={`${WHAT[metric]}的走勢，${day(start.day)} 到${till(end)} ${text(end)}。左右鍵看每個月，Enter 看明細`}
+        spoken={(i) =>
+          extra
+            .filter((x) => x.points[i] !== null)
+            .map((x) => `${x.name} ${pctSigned(x.points[i] as number)}`)
+            .join('，')
+        }
+        onPick={(i) => open({ k: 'month', month: rows[i].month })}
+        readout={readout}
+        foot={(i) => (
+          <>
+            {extra.length > 0 && (
+              <span>
+                <i className="own" /> 我的投資
+              </span>
+            )}
+            {extra.map((x) => (
+              <span key={x.name}>
+                <i className={cx('ln', x.dash && 'dash')} /> {x.name}
+                {x.points[i] !== null && <b>{pctSigned(x.points[i] as number)}</b>}
+              </span>
+            ))}
+            {pts.some((p) => p.mark) && (
+              <span>
+                <i className="ring" /> 有寫備註
+              </span>
+            )}
+            <span>
+              <Zh>
+                {HELP[metric] +
+                  (extra.length > 0 ? `${gap(extra.map((x) => x.name).join('、'))}都含息，美股換成台幣。` : '')}
+              </Zh>
+            </span>
+          </>
+        )}
+      />
+    </>
+  );
+}
 
-  const rows = useMemo(() => (range ? m.series.slice(-range) : m.series), [m.series, range]);
-  const contrib = useMemo(() => {
-    let acc = 0;
-    return m.series.map((r, i) => {
-      if (i) acc += r.netFlow;
-      return m.series[0].totalAssets + acc;
-    });
-  }, [m.series]);
+function Wall({ bench, mate }: { bench: Bench[]; mate?: Bench }) {
+  const { m, open } = useApp();
+  const y = m.now.getFullYear();
+  const s = m.stats;
+  const first = m.series[0];
+  const end = m.series[m.series.length - 1];
+  const lead = s ? (s.long ? s.annTwr : s.cumTwr) : 0;
+  // 和自己同一段期間的 0050
+  const rival = (from: string) => (mate ? benchReturn(mate, from, end.day) : null);
+  const versus = (from: string) => {
+    const v = rival(from);
+    return v === null || !mate ? undefined : `${mate.name} ${pctSigned(v)}`;
+  };
+  const near = s && rival(s.recentFrom.day);
+  // 用畫面上寫的那兩個數字相減，才不會差 0.1
+  const tenth = (v: number) => Math.round(v * 10) / 10;
+  const lag = s && near !== null ? tenth(s.recent) - tenth(near) : null;
+  const year = !!s?.recentYear && s.recentFrom.month !== first.month;
+  /** 看不出單月賺賠的有幾個月 */
+  const skipped = s ? m.series.filter((r) => !r.live).length - 1 - s.sampled : 0;
+  return (
+    <Deck
+      label={
+        <>
+          {s?.long ? '年化報酬' : '累積報酬'}
+          {s && (
+            <span className="mut">
+              {s.loose ? '約略，' : ''}
+              {s.long ? '平均一年賺這麼多，' : ''}不算存提款
+            </span>
+          )}
+        </>
+      }
+      value={s ? `${lead > 0.05 ? '+' : lead < -0.05 ? '−' : ''}${Math.abs(lead).toFixed(1)}` : '—'}
+      unit={s ? '%' : undefined}
+      sub={
+        !s ? (
+          '有兩個月以上的月結就算得出來'
+        ) : lag !== null && mate && Math.abs(lag) >= 0.1 ? (
+          <span className="versus">
+            {s.recentYear ? '近一年' : '同期'}比 {mate.name} {s.recentLoose && '約'}
+            {lag < 0 ? '少' : '多'}{' '}
+            <b>
+              <Unit>{`${Math.abs(lag).toFixed(1)} 個百分點`}</Unit>
+            </b>
+          </span>
+        ) : (
+          <span>{`從 ${monthName(first.month, y)}底到今天`}</span>
+        )
+      }
+      lines={
+        s && (
+          <>
+            <Line
+              label={s.recentYear ? '近一年' : '開始記錄以來'}
+              tone={toneOf(s.recent)}
+              more={versus(s.recentFrom.day)}
+            >
+              {s.recentLoose && '約 '}
+              {pctSigned(s.recent)}
+            </Line>
+            {year ? (
+              <Line label={`全部 ${s.months} 個月`} tone={toneOf(s.cumTwr)} more={versus(first.day)}>
+                {s.loose && '約 '}
+                {pctSigned(s.cumTwr)}
+              </Line>
+            ) : (
+              <Line
+                label="離最高點"
+                tone={s.drawdown >= -0.05 ? undefined : 'down'}
+                more={s.drawdown >= -0.05 ? undefined : `高點 ${endName(s.peakMonth, y)}`}
+              >
+                {s.drawdown >= -0.05 ? '就在高點' : `${s.loose ? '約 ' : ''}${pctSigned(s.drawdown)}`}
+              </Line>
+            )}
+            <Line
+              label="跌最深的一次"
+              tone={s.maxDrawdown < -0.05 ? 'down' : undefined}
+              more={s.maxDrawdown < -0.05 ? (s.bottomNow ? '現在' : endName(s.bottomMonth, y)) : undefined}
+              onOpen={s.maxDrawdown < -0.05 ? () => open({ k: 'month', month: s.bottomMonth }) : undefined}
+            >
+              {s.loose && s.maxDrawdown < -0.05 && '約 '}
+              {pct(s.maxDrawdown)}
+            </Line>
+            <Line label="賺錢的月份" more={s.sampled ? `${s.sampled} 個月裡 ${s.wins} 個` : undefined}>
+              {s.sampled ? pct(s.winRate, 0) : '—'}
+            </Line>
+          </>
+        )
+      }
+      foot={
+        s && (
+          <span>
+            <Zh>
+              {[
+                year && `近一年從 ${ymdOf(s.recentFrom.day, y)} 起`,
+                s.sampled > 0 && skipped > 0 && `另外 ${skipped} 個月看不出單月賺賠，沒算進來`,
+                s.loose && '寫「約」的，中間有大筆存提款',
+              ]
+                .filter(Boolean)
+                .join('；')}
+            </Zh>
+          </span>
+        )
+      }
+    >
+      <Chart bench={bench} />
+    </Deck>
+  );
+}
 
+export default function Perf() {
+  const { m, open, demo } = useApp();
+  useLanding();
+  const { bench, mate } = useBench(m.series[0]?.day, demo);
   if (!m.series.length)
     return (
-      <div className="page">
-        <div className="empty">
-          <h1>還沒有月結紀錄</h1>
-          <p className="note">每個月底記一次總資產和存提款，這裡就會算出報酬率、走勢和年度績效。</p>
-          <div className="acts">
-            <button className="btn primary" onClick={() => open({ k: 'record' })}>做第一次月結</button>
-            <button className="btn" onClick={() => open({ k: 'more' })}>匯入舊資料</button>
-          </div>
-        </div>
-      </div>
+      <Blank
+        title="還沒有月結紀錄"
+        note={
+          m.autos.length
+            ? '月底的價格到齊，就會自動記一筆，下個月初就看得到報酬和走勢。之前的月份想補也可以。'
+            : '加入股票、ETF 或基金之後，每個月底會自動記一筆。也可以自己記：填總資產和存提款，就會算出報酬和走勢。'
+        }
+      >
+        <button className="btn primary" onClick={() => open({ k: 'record' })}>
+          {m.autos.length ? '補記以前的月份' : '做第一次月結'}
+        </button>
+        <button className="btn" onClick={() => open({ k: 'more', restore: true })}>
+          還原備份
+        </button>
+      </Blank>
     );
-
-  const s = m.stats as NonNullable<typeof m.stats>;
-  const off = m.series.length - rows.length;
-  const base = off > 0 ? 1 + m.series[off - 1].cumRate / 100 : 1;
-  const val = (i: number) => {
-    const r = rows[i];
-    if (metric === 'cum') return ((1 + r.cumRate / 100) / base - 1) * 100;
-    if (metric === 'rate') return r.rate;
-    if (metric === 'drop') return r.drawdown;
-    return r.totalAssets;
-  };
-  const pts: Pt[] = rows.map((r, i) => ({ key: r.month, v: val(i), mark: metric === 'total' && !!r.note && r.note !== '歷史資料導入' }));
-  const money = metric === 'total' || metric === 'source';
-  const found = [...m.series].reverse().filter((r) => year === 'all' || yearOf(r.month) === year);
-  const table = more || year !== 'all' ? found : found.slice(0, 12);
-  const debt = m.series.some((r) => r.liabilities > 0);
-
   return (
-    <div className="page">
+    <>
       <h1 className="sr">績效</h1>
-      <LegacyNotice />
-      <section className="card">
-        <div className="bar-h">
-          <div className="segwrap">
-            <Seg<Metric> label="看什麼" value={metric} onChange={setMetric} options={[{ v: 'total', label: '總資產' }, { v: 'source', label: '錢從哪來' }, { v: 'cum', label: '累積報酬' }, { v: 'rate', label: '每月報酬' }, { v: 'drop', label: '回檔' }]} />
-          </div>
-          {m.series.length > 12 && (
-            <div className="end">
-              <Seg label="期間" value={range} onChange={setRange} options={[{ v: 12, label: '1 年' }, ...(m.series.length > 24 ? [{ v: 24 as const, label: '2 年' }] : []), { v: 0, label: '全部' }]} />
-            </div>
-          )}
-        </div>
-        <TrendChart
-          key={metric}
-          points={pts}
-          kind={metric === 'rate' ? 'bars' : metric === 'drop' ? 'drop' : 'line'}
-          zero={metric === 'source' || metric === 'cum'}
-          under={metric === 'source' ? { points: contrib.slice(off), name: '累計投入' } : undefined}
-          color={metric === 'drop' ? 'var(--down)' : metric === 'cum' ? 'var(--c-us)' : 'var(--ink)'}
-          height={mobile ? 250 : 320}
-          tick={axisMonth(pts.length)}
-          prefer={(k) => k.endsWith('-01')}
-          axis={(v) => (money ? mask(wan(v).replace(/\.0 /, ' ').replace(' ', '')) : `${v < 0 ? '−' : ''}${Number(Math.abs(v).toFixed(1))}%`)}
-          summary={HELP[metric]}
-          onPick={(i) => open({ k: 'record', month: rows[i].month })}
-          readout={(i) => {
-            const r = rows[i];
-            const v = val(i);
-            return (
-              <>
-                <span>{monthName(r.month, y)}</span>
-                <b>{money ? mask(wan(r.totalAssets)) : v === null ? '沒更新' : metric === 'drop' ? pct(v) : pctSigned(v)}</b>
-                {metric === 'source' && <span>本金 {mask(wan(contrib[off + i]))}、市場 {mask(wanSigned(r.totalAssets - contrib[off + i]))}</span>}
-                {metric === 'total' && r.rate !== null && <span className={r.rate >= 0 ? 'up' : 'down'}>{pctSigned(r.rate)}</span>}
-                {metric === 'rate' && r.gain !== null && <span>{mask(wanSigned(r.gain))}</span>}
-                {r.note && r.note !== '歷史資料導入' && <span>{r.note}</span>}
-              </>
-            );
-          }}
-        />
-        <p className="note" style={{ marginTop: 8 }}>{HELP[metric]}</p>
-      </section>
-
-      <section className="card" aria-label="重點數字">
-        <dl className="stats">
-          <div>
-            <dt className="k">年化報酬</dt>
-            <dd className={s.annTwr >= 0 ? 'up' : 'down'}>{pctSigned(s.annTwr)}</dd>
-            <dd className="more">{s.months} 個月累積 {pctSigned(s.cumTwr, 0)}</dd>
-          </div>
-          <div>
-            <dt className="k">近 {s.recentMonths} 個月</dt>
-            <dd className={s.recentAnn >= 0 ? 'up' : 'down'}>{pctSigned(s.recentAnn)}</dd>
-            <dd className="more">年化</dd>
-          </div>
-          <div>
-            <dt className="k">賺錢的月份</dt>
-            <dd>{pct(s.winRate, 0)}</dd>
-            <dd className="more">{s.sampled} 個有更新的月份</dd>
-          </div>
-          <div>
-            <dt className="k">最大回檔</dt>
-            <dd>{pct(s.maxDrawdown)}</dd>
-            <dd className="more">從高點往下最深一次</dd>
-          </div>
-          <div>
-            <dt className="k">最好的月份</dt>
-            <dd className="up">{s.best ? pctSigned(s.best.rate as number) : '—'}</dd>
-            <dd className="more">{s.best ? monthName(s.best.month, y) : ''}</dd>
-          </div>
-          <div>
-            <dt className="k">最差的月份</dt>
-            <dd className="down">{s.worst ? pctSigned(s.worst.rate as number) : '—'}</dd>
-            <dd className="more">{s.worst ? monthName(s.worst.month, y) : ''}</dd>
-          </div>
-        </dl>
-      </section>
-
-      <section className="card" aria-labelledby="yr-h">
-        <div className="card-h"><h2 id="yr-h">每年成績</h2></div>
-        <div className="scroll">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>年度</th>
-                <th className="hide-m">年底資產</th>
-                <th>增加</th>
-                <th>其中投入</th>
-                <th>其中市場</th>
-                <th title="時間加權報酬 TWR：排除存提款時點，看投資本身的表現"><span className="hide-m">投資</span>報酬 TWR</th>
-                <th className="hide-m" title="金額加權報酬 MWR：把你什麼時候放錢進去也算進來">資金報酬 MWR</th>
-              </tr>
-            </thead>
-            <tbody>
-              {m.years.map((r) => (
-                <tr key={r.year}>
-                  <td><b style={{ fontWeight: 600 }}>{r.year}</b>{r.partial && <span className="note mo">{r.months} 個月</span>}</td>
-                  <td className="hide-m"><Amt v={r.endTotal} tbl /></td>
-                  <td><Amt v={r.change} signed tbl /></td>
-                  <td><Amt v={r.flow} signed tbl /></td>
-                  <td><Amt v={r.gain} signed tone tbl /></td>
-                  <td className={r.twr >= 0 ? 'up' : 'down'}>{pctSigned(r.twr)}</td>
-                  <td className={cx('hide-m', r.mwr === null ? 'mut' : r.mwr >= 0 ? 'up' : 'down')}>{r.mwr === null ? '—' : pctSigned(r.mwr)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="note" style={{ marginTop: 10 }}>投資報酬看你選的標的好不好，不受存提款影響{!mobile && '；資金報酬再加上「錢什麼時候放進去」的影響'}。未滿一年的數字沒有年化。</p>
-      </section>
-
-      <section className="card" aria-labelledby="ht-h">
-        <div className="card-h"><h2 id="ht-h">每月報酬</h2><span className="note">點一格可以看或改那個月</span></div>
-        <div className="heat">
-          <span className="h" />
-          {Array.from({ length: 12 }, (_, i) => <span key={i} className="h">{i + 1} 月</span>)}
-          <span className="h r">全年</span>
-          {m.years.map((r) => (
-            <Fragment key={r.year}>
-              <span className="y">{mobile ? r.year.slice(2) : r.year}</span>
-              {Array.from({ length: 12 }, (_, i) => {
-                const k = `${r.year}-${String(i + 1).padStart(2, '0')}`;
-                const x = r.rows.find((q) => q.month === k);
-                if (!x) return <span key={k} className="e" aria-hidden="true"><small>{i + 1} 月</small></span>;
-                const v = x.rate;
-                const a = v === null ? 0 : Math.min(1, Math.abs(v) / 10) * 0.5 + 0.1;
-                return (
-                  <button
-                    key={k}
-                    className={cx(v === null && 'none')}
-                    style={v === null ? undefined : { background: `color-mix(in srgb, var(${v >= 0 ? '--up' : '--down'}) ${Math.round(a * 100)}%, var(--surface))` }}
-                    onClick={() => open({ k: 'record', month: k })}
-                    aria-label={`${monthName(k, y)}，${v === null ? (x.stale ? '沒更新' : '第一筆') : pctSigned(v)}`}
-                  >
-                    <small>{i + 1} 月</small>{v === null ? '—' : pctSigned(v).replace('%', '')}
-                  </button>
-                );
-              })}
-              <span className={cx('t', r.twr >= 0 ? 'up' : 'down')}>{pctSigned(r.twr, 0)}</span>
-            </Fragment>
-          ))}
-        </div>
-      </section>
-
-      <section className="card" aria-labelledby="rec-h">
-        <div className="card-h">
-          <h2 id="rec-h">每月明細</h2>
-          <div className="end">
-            {m.years.length > 1 && (
-              <select className="in" aria-label="年份" style={{ height: 34, width: 'auto', fontSize: 13, paddingLeft: 10 }} value={year} onChange={(e) => setYear(e.target.value)}>
-                <option value="all">全部年份</option>
-                {m.years.map((r) => <option key={r.year}>{r.year}</option>)}
-              </select>
-            )}
-            <button className="btn sm" onClick={() => open({ k: 'record' })}><Plus size={16} /> 月結</button>
-          </div>
-        </div>
-        <div className="scroll">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>月份</th>
-                <th>總資產</th>
-                <th>報酬</th>
-                <th className="hide-m">市場</th>
-                <th>投入</th>
-                <th className="hide-m">提領</th>
-                <th className="hide-m">現金</th>
-                {debt && <th className="hide-m">負債</th>}
-                <th className="l hide-m">備註</th>
-              </tr>
-            </thead>
-            <tbody>
-              {table.map((r) => (
-                <tr
-                  key={r.month}
-                  tabIndex={0}
-                  aria-label={`編輯 ${monthName(r.month, y)}`}
-                  onClick={() => open({ k: 'record', month: r.month })}
-                  onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open({ k: 'record', month: r.month }))}
-                >
-                  <td>{r.month.replace('-', '/')}</td>
-                  <td><Amt v={r.totalAssets} tbl /></td>
-                  <td className={r.rate === null ? 'mut' : r.rate >= 0 ? 'up' : 'down'}>{r.rate === null ? (r.stale ? '沒更新' : '—') : pctSigned(r.rate, 2)}</td>
-                  <td className="hide-m">{r.gain === null ? <span className="mut">—</span> : <Amt v={r.gain} signed tbl />}</td>
-                  <td>{r.netIn ? <Amt v={r.netIn} tbl /> : <span className="mut">—</span>}</td>
-                  <td className="hide-m">{r.netOut ? <Amt v={r.netOut} tbl /> : <span className="mut">—</span>}</td>
-                  <td className="hide-m"><Amt v={r.cashAssets} tbl /></td>
-                  {debt && <td className="hide-m">{r.liabilities ? <Amt v={r.liabilities} tbl /> : <span className="mut">—</span>}</td>}
-                  <td className="l memo hide-m">{r.note === '歷史資料導入' ? '' : r.note}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {found.length > table.length && (
-          <button className="btn quiet" style={{ margin: '8px 0 -6px -14px' }} onClick={() => setMore(true)}>看更早的 {found.length - table.length} 個月</button>
-        )}
-      </section>
-    </div>
+      <Wall bench={bench} mate={mate} />
+      <div className="page">
+        <LegacyNotice />
+        <Years mate={mate} />
+        <Heat />
+        <ByAsset />
+        <Records />
+      </div>
+    </>
   );
 }

@@ -1,0 +1,600 @@
+/* ── 視窗（桌機置中、手機由下滑出） ── */
+dialog {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  max-width: none;
+  max-height: none;
+}
+dialog::backdrop {
+  background: var(--veil);
+  animation: fade 0.18s;
+}
+.sheet {
+  width: min(33.75rem, calc(100vw - 32px));
+  max-height: min(86dvh, 55rem);
+  margin: auto;
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  overflow: hidden;
+}
+.sheet[open] {
+  display: flex;
+  animation: rise 0.26s var(--ease);
+}
+/* 上面又疊了一張：先藏起來，關掉上面那張就回到原本的位置。遮罩只留底下那一層，不會愈疊愈黑 */
+.sheet[data-under] {
+  opacity: 0;
+}
+.sheet[data-over]::backdrop {
+  background: transparent;
+}
+.sheet.lg {
+  width: min(48.75rem, calc(100vw - 32px));
+}
+/* 記一筆：現金在左、投資在右，不用一直捲 */
+.sheet.full {
+  width: min(58.75rem, calc(100vw - 32px));
+}
+.sheet-in {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+/* 一句話的確認：窄一點，不要和底下那張一樣寬、疊起來像一條白帶 */
+.sheet[role='alertdialog'] {
+  width: min(27rem, calc(100vw - 32px));
+}
+.sheet-h {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2px 10px;
+  padding: 22px 18px 14px 28px;
+}
+/* 標題和按鈕一列，說明在下面用滿整個寬度 */
+.sheet-h > .grow {
+  display: contents;
+}
+.sheet-h h2 {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: var(--t-fact);
+  line-height: var(--ctl);
+}
+.sheet-h > .btn {
+  min-height: var(--ctl);
+}
+.sheet-h .note {
+  order: 1;
+  flex: 1 0 100%;
+  margin: 0;
+  padding-right: 10px;
+}
+/* 不夠高時先縮清單；清單剩幾列了，提問區才自己捲。「儲存」一定看得到 */
+.sheet-b {
+  flex: 1 1000 auto;
+  min-height: min(6rem, 30dvh);
+  padding: 4px 28px 26px;
+  /* 下面還有東西時，邊緣淡掉 */
+  mask-image: linear-gradient(#000 calc(100% - 16px), transparent);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  align-content: start;
+}
+/* 捲下去之後，上緣也淡掉，字才不會被攔腰切斷 */
+.sheet-b[data-up] {
+  mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 16px), transparent);
+}
+.sheet-f {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 28px calc(18px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.sheet-f .btn {
+  min-height: 2.75rem;
+  padding: 1.5px 20px 0;
+}
+.sheet-f .btn.quiet {
+  margin-left: -14px;
+  padding: 1.5px 14px 0;
+}
+/* 提問固定在儲存鈕上方，填到最下面一列也看得到 */
+.sheet-p {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 10px;
+  padding: 0 28px 14px;
+}
+.sheet-p:not(:empty) {
+  padding-top: 10px;
+}
+.sheet-p:empty {
+  padding: 0;
+}
+.sheet-p > * {
+  animation: fade 0.18s var(--ease);
+}
+.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.sheet-f .end {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.985);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+/* 通知浮在清單上面時，最後一列還捲得上來 */
+.sheet:has(.toast) .sheet-b {
+  padding-bottom: 5.5rem;
+}
+.toasts {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: calc(30px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: grid;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 3.125rem;
+  padding: 8px 10px 8px 20px;
+  border-radius: 12px;
+  background: var(--toast);
+  color: #fff;
+  box-shadow:
+    0 10px 28px -8px rgba(12, 18, 30, 0.5),
+    0 0 0 1px rgba(255, 255, 255, 0.14);
+  touch-action: pan-y;
+  animation: rise 0.26s var(--ease);
+}
+/* 視窗開著時貼著下緣，才不會蓋住視窗的按鈕 */
+.sheet .toasts {
+  bottom: 8px;
+}
+.toast > span {
+  text-wrap: pretty;
+}
+.toast > span:last-child {
+  padding-right: 10px;
+}
+.toast button {
+  min-height: 2.25rem;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .toast button:hover {
+    background: rgba(255, 255, 255, 0.26);
+  }
+}
+.toast :focus-visible {
+  outline-color: #fff;
+}
+
+/* 手機數字鍵盤沒有的鍵，貼在鍵盤上方。視窗裡、頁面上都會用到 */
+:root {
+  --key: max(44px, 1.75rem);
+}
+.keys {
+  position: fixed;
+  z-index: 70;
+  left: 0;
+  right: 0;
+  bottom: var(--kb);
+  display: flex;
+  gap: 8px;
+  padding: 8px max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
+  background: var(--sunken);
+  border-top: 1px solid var(--line);
+}
+.keys[hidden] {
+  display: none;
+}
+.keys button {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  height: var(--key);
+  line-height: 1;
+  border-radius: 8px;
+  background: var(--picked);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(19, 27, 41, 0.24);
+  font-size: var(--t-fact);
+  font-weight: 600;
+}
+.keys .done {
+  background: none;
+  box-shadow: none;
+  color: var(--ink-2);
+  font-size: var(--t-body);
+}
+/* 只是看不到、按不到：真的拿掉的話，關掉視窗之後焦點回不去「記一筆」 */
+body:has(.keys:not([hidden])) .dock {
+  opacity: 0;
+  pointer-events: none;
+}
+.sheet:has(.keys:not([hidden])) .sheet-in {
+  padding-bottom: calc(var(--key) + 17px);
+}
+/* 錢的來源 */
+.ask {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--info-bg);
+  text-wrap: pretty;
+}
+.ask .pair {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  font-size: var(--t-note);
+}
+.ask .in {
+  min-height: 2.5rem;
+}
+/* 提問和試算結果疊在一起時，同一個底色 */
+.sheet-p .result:not(.warn) {
+  background: var(--info-bg);
+}
+/* 底色和提問區差不多，深一點才看得出是幾個選一個 */
+.ask .seg {
+  background: var(--track-2);
+}
+.ask .note {
+  color: var(--ink-2);
+}
+/* 金額小的只留一行：說明在左、「改」在右 */
+.ask.one {
+  display: flex;
+  width: 100%;
+  min-height: 2.75rem;
+  text-align: left;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 16px;
+  font-size: var(--t-note);
+}
+
+/* 一項一列：名稱在左，要填的在右 */
+.upd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+/* 小節標題比項目大一號，上面一條線，一眼看得出換了一類 */
+.upd h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 2.25rem;
+  font-size: var(--t-head);
+  margin: 20px 0 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-2);
+}
+.upd > section:first-child > h3,
+.upd > div:first-child > section:first-child > h3 {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.aims h3 i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.upd h3 .note {
+  font-weight: 400;
+}
+.upd h3 .btn {
+  margin-right: -12px;
+}
+.upd-r {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 10.5rem;
+  gap: 4px 16px;
+  align-items: center;
+  padding: 7px 0;
+}
+.upd-r .in {
+  text-align: right;
+  scroll-margin-block: 16px;
+}
+.upd-r .in::placeholder {
+  font-size: var(--t-body);
+}
+/* 改過的那幾格：框變深、底變灰，存之前看得出動了哪些。正在打的那格另外有外框 */
+.upd-r .in.set {
+  border-color: var(--ink);
+  background: var(--info-bg);
+}
+/* 記一筆：現金在上、投資在下，都排兩欄，不會一邊空著一邊要捲 */
+.book.cols {
+  gap: 14px;
+}
+.book.cols .pairs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 44px;
+  align-items: start;
+}
+/* 打了股數：是買、是賣、還是現在的總數 */
+.how-q {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 8px;
+}
+.paid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 10.5rem;
+  align-items: center;
+  gap: 16px;
+}
+/* 全形括號收成半格，右緣才會和下面一行對齊 */
+.paid .note {
+  text-align: right;
+  font-feature-settings: 'palt';
+}
+/* 記以前的買賣：月結過沒有、金額怎麼來的 */
+.how-q .past {
+  text-align: right;
+  text-wrap: pretty;
+}
+.paid input[type='date'] {
+  text-align: left;
+}
+/* 目標占比總表 */
+.aims .head + section > h3 {
+  margin-top: 6px;
+}
+.aims .upd-r {
+  grid-template-columns: minmax(0, 1fr) 4rem 6.5rem;
+  padding: 4px 0;
+}
+.aims .in {
+  min-height: 2.5rem;
+}
+/* 核對股數和成本 */
+.counts .upd-r {
+  grid-template-columns: minmax(0, 1fr) 10.5rem 9.5rem;
+}
+/* 欄名和小節標題同一列，線畫在整列上面 */
+.counts .head {
+  margin: 20px 0 4px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line-2);
+  text-align: right;
+  align-items: end;
+}
+.counts > :first-child > .head {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.counts .head h3 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.counts .head .note {
+  padding-bottom: 7px;
+}
+/* 前面有一格勾選的：自動更新、股息、成交 */
+.upd.auto .upd-r {
+  grid-template-columns: 1.25rem minmax(0, 1fr) 11rem;
+}
+.upd.fill .upd-r {
+  grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.upd.fill .upd-r:first-child {
+  border-top: 0;
+}
+.upd.fill .side-t {
+  margin-right: 5px;
+}
+.pair2 {
+  grid-column: 2 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 10px;
+}
+.upd input[type='checkbox'] {
+  margin: 0;
+}
+.tick {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 -12px;
+  cursor: pointer;
+}
+.upd input[type='checkbox']:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+/* 沒成交的：字照樣看得清楚，只有要填的格子收起來 */
+.upd .off b {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+/* 存提款、買賣紀錄。日期有長有短，整張清單一起排，才不會壓到後面的字 */
+.log {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  column-gap: 14px;
+}
+.log li,
+.log.tap li > button {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+}
+.log li {
+  min-height: 3rem;
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+}
+.log.tap li {
+  padding: 0;
+}
+.log.tap li > button {
+  position: relative;
+  min-height: 3rem;
+  padding: 5px 0;
+  text-align: left;
+}
+.log.tap li > button > svg {
+  color: var(--ink-3);
+  margin-left: -6px;
+}
+@media (hover: hover) {
+  .log.tap li > button:hover {
+    background: var(--hover);
+    box-shadow:
+      -10px 0 0 var(--hover),
+      10px 0 0 var(--hover);
+  }
+}
+.log li:first-child {
+  border-top: 0;
+}
+.log li.on {
+  background: var(--info-bg);
+}
+.log .day {
+  color: var(--ink-2);
+}
+.log .what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.log .side-t {
+  margin-right: 4px;
+}
+.log small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: var(--t-note);
+}
+.log .icon {
+  margin-right: -8px;
+  color: var(--ink-3);
+}
+/* 基金級別：看得到完整名稱，點了才是選單 */
+.pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 2rem;
+  font-size: var(--t-note);
+  line-height: 1.4;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 4px;
+}
+.pick select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.pick:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.pick option {
+  background: var(--surface);
+  color: var(--ink);
+}
+/* 建議：一整塊都可以按 */
+.tip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--info-bg);
+  text-align: left;
+  font-weight: 600;
+  transition: background 0.15s;
+}
+@media (hover: hover) {
+  .tip:hover {
+    background: color-mix(in srgb, var(--info-bg) 88%, var(--ink));
+  }
+}
+.tip small {
+  display: block;
+  font-size: var(--t-note);
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.tip > svg:first-child {
+  color: var(--own);
+}
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
