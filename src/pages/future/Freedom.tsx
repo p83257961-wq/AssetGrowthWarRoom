@@ -3,7 +3,7 @@ import { growth } from '../../books';
 import { useApp } from '../../ctx';
 import { addMonths, amountText, axisWan, duration, parseAmount, pct, secret, wan } from '../../data/format';
 import { chanceAt, reachDates } from '../../data/simulate';
-import { AmountField, Seg, Zh, chanceText, toast } from '../../ui/kit';
+import { AmountField, Seg, Unit, Zh, chanceText, toast } from '../../ui/kit';
 import { useMask } from '../../ui/prefs';
 import type { Sim } from './useSim';
 
@@ -64,13 +64,13 @@ function Inputs() {
     <>
       <div className="g2">
         <div {...box('退休後一年要花', 'fireExpense', saveExp)}>
-          <AmountField label="退休後一年要花" value={exp} placeholder="120 萬" onChange={setExp} />
+          <AmountField label="退休後一年要花" value={exp} placeholder="例如 120 萬" onChange={setExp} />
         </div>
         <div {...box('退休後每年收入', 'firePassiveIncome', saveInc)}>
           <AmountField
             label="退休後每年收入（選填）"
             value={inc}
-            placeholder="0"
+            placeholder="沒有就空著"
             hint="和這些投資無關的，例如租金、年金"
             optional
             onChange={setInc}
@@ -153,7 +153,9 @@ export default function Freedom({ far, price, inflation }: Pick<Sim, 'far' | 'pr
         {stats.map(([k, v]) => (
           <div key={k}>
             <dt className="k">{k}</dt>
-            <dd>{v}</dd>
+            <dd>
+              <Unit>{v}</Unit>
+            </dd>
           </div>
         ))}
       </dl>
@@ -165,7 +167,7 @@ export default function Freedom({ far, price, inflation }: Pick<Sim, 'far' | 'pr
     </>
   );
   return (
-    <section className="card stack" aria-labelledby="fire-h">
+    <section className="card stack a-free" aria-labelledby="fire-h">
       <div className="card-h">
         <h2 id="fire-h">財務自由</h2>
       </div>
