@@ -1,164 +1,523 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { ClipboardPaste, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ChevronDown, ChevronUp, ClipboardPaste, History, Plus, RefreshCw } from 'lucide-react';
 import { useApp } from '../ctx';
+import { BOOK, BOOK_LABEL } from '../config';
 import { orderedCategories, toTwd } from '../data/alloc';
-import { ASK_CASH, cashFlow, confirmed, guessCashMove, isCashLike } from '../data/close';
-import { isAuto, parseShares, priceText, roundValue, sharesText, unitOf } from '../data/quotes';
-import { native, parseAmount, uid, wan, wanSigned } from '../data/format';
-import type { Asset } from '../data/types';
-import { Sheet, confirm, cx, toast } from '../ui/kit';
-import { colorOf, useMask } from '../ui/prefs';
-import { MoneyQuestion, type Move } from './MoneyQuestion';
+import { closedDay } from '../data/calc';
+import { isCashLike } from '../data/close';
+import { applyChange, type Books } from '../data/edit';
+import { bigChange, closedNote, matchLines, tellEntries, TOO_SOON, type Entry, type How } from '../data/entry';
+import { applyQuick, NOTHING, readQuick, type Answer, type Typed } from '../data/quick';
+import { priceText, priceThen, sharesText } from '../data/quotes';
+import { isAuto } from '../data/qty';
+import { closeOn, getQuotes } from '../data/source';
+import { unitOf } from '../data/ticker';
+import {
+  amid,
+  digits,
+  farOff,
+  gap,
+  native,
+  pctSigned,
+  secret,
+  today,
+  uid,
+  unwrap,
+  wan,
+  wanSigned,
+  ymdOf,
+} from '../data/format';
+import { CASH, type Asset } from '../data/types';
+import { Check, Problem, Seg, Sheet, Unit, Zh, catName, confirm, cx, finePointer, tint, toast } from '../ui/kit';
+import { useMask } from '../ui/prefs';
+import { MoneyQuestion, briefOf, unsure } from './MoneyQuestion';
 
-const plain = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
-const norm = (s: string) => s.toLowerCase().replace(/[\s()（）·.\-_/]/g, '');
+/** 照畫面上由上到下的順序 */
+function inOrder<T extends { x: Asset }>(list: T[]): T[] {
+  const rows = [...document.querySelectorAll('.upd-r [id^="u-"]')].map((e) => e.id.slice(2));
+  return [...list].sort((p, q) => rows.indexOf(p.x.id) - rows.indexOf(q.x.id));
+}
+const signed = (s: string) => /^[+\-−＋－]/.test(s.trim());
+/** 桌機用鍵盤的人：不用一路按到最後一格 */
+const KEYS_HINT = finePointer() ? 'Enter 下一格，Ctrl+Enter 儲存。' : '';
 
-/** 「名稱 數字」一行一個。對不到的不亂猜，列出來讓使用者自己填 */
-export function matchLines(text: string, assets: Asset[]): { hits: Record<string, string>; misses: string[] } {
-  const hits: Record<string, string> = {};
-  const misses: string[] = [];
-  for (const raw of text.split(/\n/)) {
-    const s = raw.trim();
-    if (!s) continue;
-    const m = s.match(/^(.*?)[\s:：,，\t]+(?:NT\$|US\$|\$|TWD|USD)?\s*([\d,]+(?:\.\d+)?[萬億]?)\s*(?:元|TWD|USD)?$/i);
-    const name = m ? norm(m[1]) : '';
-    const exact = name && assets.filter((a) => norm(a.name) === name);
-    const near = name && assets.filter((a) => norm(a.name) && (norm(a.name).includes(name) || name.includes(norm(a.name))));
-    const hit = exact && exact.length === 1 ? exact[0] : near && near.length === 1 ? near[0] : null;
-    if (m && hit && parseAmount(m[2]) !== null) hits[hit.id] = m[2];
-    else misses.push(s);
-  }
-  return { hits, misses };
+interface RowProps {
+  x: Asset;
+  e: Entry;
+  raw: string;
+  paid: string;
+  fx: number;
+  first: boolean;
+  /** 按過儲存了，這一列還沒選 */
+  nag: boolean;
+  type: (v: string) => void;
+  pick: (h: How) => void;
+  pay: (v: string) => void;
+  /** 哪一天買賣的，每一列各記各的；at＝那天的收盤價 */
+  day: string;
+  at?: number;
+  setDay: (v: string) => void;
+  /** 最後一次月結到哪一天、今年是哪一年 */
+  shut: string;
+  y: number;
+  /** 賣光之後，目標占比要不要一起拿掉。沒有賣光就沒有這一項 */
+  aim?: { on: boolean; set: (v: boolean) => void };
+}
+/** 一項資產一列：名稱和現況在左，要打的在右；打了股數就在下面選買、賣、還是總數 */
+function Row({ x, e, raw, paid, fx, first, nag, type, pick, pay, day, at, setDay, shut, y, aim }: RowProps) {
+  const mask = useMask();
+  const auto = isAuto(x);
+  const unit = unitOf(x);
+  const next = e.change && !e.bad ? applyChange(x, e.change, fx, 'try') : x;
+  const usd = x.currency === 'USD';
+  /** 一股多少，用哪一天的收盤價 */
+  const each = at ?? x.livePx ?? 0;
+  const cost = e.n * each;
+  // 和下面「花了多少」同一個算法，兩個數字才會一樣
+  const more = auto && !e.change?.fix ? (e.change?.add ?? 0) : 0;
+  const diff = more
+    ? Math.sign(more) * (e.change?.paid ?? Math.abs(more) * each * (usd ? fx : 1))
+    : toTwd(next, fx) - toTwd(x, fx);
+  const big = auto && e.change && !e.bad && !e.change.fix ? bigChange(x, next, fx) : null;
+  let note: ReactNode;
+  if (e.bad) note = <span className="bad">{unwrap(e.bad, mask).replace(/^的/, '')}</span>;
+  else if (e.all)
+    note = (
+      <>
+        賣光 {mask(sharesText(e.n))} {unit}，<span className="nb">{mask(wanSigned(diff))}</span>
+      </>
+    );
+  else if (!auto && !signed(raw) && e.change && farOff(next.value, x.value))
+    note = (
+      <span className="far">
+        從 {mask(native(x.value, x.currency))} 變成 {mask(wan(toTwd(next, fx)))}，看看有沒有多打或少打一位
+      </span>
+    );
+  else if (e.change)
+    note = (
+      <>
+        {e.change.fix ? '更正' : '變'}成{' '}
+        {auto ? `${mask(sharesText(next.liveQty as number))}\u00a0${unit}` : mask(native(next.value, x.currency))}
+        {!e.change.fix && Math.abs(diff) >= 1 && (
+          <>
+            {/* 買賣、存提不是賺賠，不用漲跌的顏色；手動填的市值才是 */}，
+            <span className={cx('nb', !auto && !isCashLike(x) && tint(diff))}>{mask(wanSigned(diff))}</span>
+          </>
+        )}
+        {big !== null && <span className="far">（{pctSigned(big, 0)}，確定嗎？）</span>}
+      </>
+    );
+  else if (auto)
+    note =
+      x.value > 0 ? (
+        <>
+          {mask(sharesText(x.liveQty as number))} {unit}，{mask(wan(toTwd(x, fx)))}
+        </>
+      ) : (
+        '已經賣光。再買就填 +10'
+      );
+  else
+    note = raw.trim() ? (
+      '沒有變'
+    ) : (
+      <>
+        {mask(native(x.value, x.currency))}
+        {usd && x.value > 0 && <>，約 {mask(wan(toTwd(x, fx)))}</>}
+      </>
+    );
+  const what = `${sharesText(e.n)}\u00a0${unit}`;
+  /** 記的是以前的買賣：月結過沒有、金額是怎麼來的，要先說 */
+  const guess = paid.trim()
+    ? ''
+    : `沒填實際${e.how === 'sell' ? '拿回' : '花了'}多少，先用${at ? ` ${ymdOf(day, y)} 的收盤價 ${priceText(at)} ` : '最近的收盤價'}算`;
+  const old =
+    !(e.how === 'buy' || e.how === 'sell') || day === today()
+      ? ''
+      : day > today()
+        ? TOO_SOON
+        : day <= shut
+          ? `${closedNote(day)}${guess && `。${guess}`}`
+          : guess;
+  const opts: { v: How; label: string; off?: boolean }[] = [
+    { v: 'buy', label: `買 ${what}` },
+    { v: 'sell', label: `賣 ${what}`, off: e.n > (x.liveQty ?? 0) + 1e-9 },
+    { v: 'total', label: `現在共 ${what}` },
+  ];
+  return (
+    <div className="upd-r">
+      <label htmlFor={`u-${x.id}`} className="grow">
+        <b>{x.name || '未命名'}</b>
+        <span className="note blk" id={`u-${x.id}h`}>
+          {note}
+        </span>
+      </label>
+      <div className={cx('affix', auto && 'end', auto && unit.length > 1 && 'wide')}>
+        <span>{auto ? unit : usd ? 'US$' : 'NT$'}</span>
+        <input
+          id={`u-${x.id}`}
+          className={cx('in', e.change && !e.bad && 'set')}
+          inputMode="decimal"
+          data-sum=""
+          autoComplete="off"
+          enterKeyHint="next"
+          data-first={first ? '' : undefined}
+          aria-label={`${x.name} ${auto ? `買賣幾${unit}` : isCashLike(x) ? '現在的餘額' : '現在的市值'}`}
+          aria-describedby={`u-${x.id}h`}
+          aria-invalid={!!e.bad}
+          placeholder={auto ? '例如 +10' : isCashLike(x) ? '餘額或 +3 萬' : '新的市值'}
+          value={raw}
+          onChange={(ev) => type(ev.target.value)}
+        />
+      </div>
+      {(e.ask || e.how) && e.n > 0 && (
+        <div className="how-q" role="group" aria-label={`${x.name} 這 ${what}是`}>
+          {e.ask && (
+            <span className={cx('note', nag && 'bad')} role={nag ? 'alert' : undefined}>
+              這 {what}（約 {mask(wan(cost * (usd ? fx : 1)))}）是：
+            </span>
+          )}
+          {!e.zero && <Seg<How> full wrap label="買、賣，還是總數" value={e.how} onChange={pick} options={opts} />}
+          {(e.how === 'buy' || e.how === 'sell') && (
+            <label className="paid">
+              <span className="note">{e.how === 'buy' ? '實際花了' : '實際拿回'}（選填）</span>
+              <span className="affix">
+                <span>{usd ? 'US$' : 'NT$'}</span>
+                <input
+                  className="in"
+                  inputMode="decimal"
+                  data-sum=""
+                  autoComplete="off"
+                  placeholder={`約 ${mask(digits(cost, usd ? 2 : 0))}`}
+                  value={paid}
+                  onChange={(ev) => pay(ev.target.value)}
+                />
+              </span>
+            </label>
+          )}
+          {(e.how === 'buy' || e.how === 'sell') && (
+            <label className="paid">
+              <span className="note">哪一天</span>
+              <input
+                className="in"
+                type="date"
+                max={today()}
+                aria-invalid={day > today()}
+                value={day}
+                onChange={(ev) => setDay(ev.target.value || today())}
+              />
+            </label>
+          )}
+          {old && (
+            <span className={cx('note past', day > today() && 'bad')}>
+              <Zh>{old}</Zh>
+            </span>
+          )}
+          {aim && (
+            <Check checked={aim.on} onChange={aim.set} hint="不拿掉的話，試算會叫你再買回來">
+              賣光了，目標 {Number(x.targetPercent.toFixed(1))}% 照比例分給其他的
+            </Check>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
-export default function QuickUpdate({ onClose }: { onClose: () => void }) {
-  const { a, g, m, setA, setG, open, quoting, refreshQuotes } = useApp();
+export default function QuickUpdate({
+  init,
+  focus,
+  cash,
+  onClose,
+}: {
+  init?: Record<string, string>;
+  focus?: string;
+  /** 只改現金帳戶的餘額 */
+  cash?: boolean;
+  onClose: () => void;
+}) {
+  const { a, g, m, setA, edit, open, quoting, refresh } = useApp();
   const mask = useMask();
-  const [draft, setDraft] = useState<Record<string, string>>({});
+  /** 每一格填了什麼 */
+  const [t, setT] = useState<Typed>({ ...NOTHING, text: init ?? {} });
+  const put = <K extends keyof Typed>(k: K, id: string, v: Typed[K] extends Record<string, infer V> ? V : never) =>
+    setT((o) => ({ ...o, [k]: { ...(o[k] as object), [id]: v } }));
   const [paste, setPaste] = useState<string | null>(null);
   const [misses, setMisses] = useState<string[]>([]);
   const [ignored, setIgnored] = useState<string[]>([]);
-  // 會自己更新的不用填，放到最下面，買賣過才改股數
-  const autos = a.assets.filter(isAuto);
-  const mine = useMemo(() => a.assets.filter((x) => !isAuto(x)), [a.assets]);
+  const [picked, setPicked] = useState<{ key: string; v: Answer } | null>(null);
+  const [tick, setTick] = useState(0);
+  const [showZero, setShowZero] = useState(false);
+  // 價格會自己更新的，只有買賣過才要改股數
+  const autos = cash ? [] : a.assets.filter(isAuto);
+  const mine = useMemo(() => a.assets.filter((x) => !isAuto(x) && (!cash || isCashLike(x))), [a.assets, cash]);
   const cats = useMemo(() => orderedCategories(mine, a.categoryOrder), [mine, a.categoryOrder]);
+  /** 有自動更新的，這裡就是記買賣和存提；還有手動填市值的投資，才用得到「貼上」 */
+  const isLedger = autos.length > 0;
+  const byHand = mine.some((x) => !isCashLike(x) && x.value > 0);
 
-  const read = (x: Asset): { n: number; bad: boolean; set: boolean; shares?: number } => {
-    const d = draft[x.id];
-    if (d === undefined || d.trim() === '') return { n: x.value, bad: false, set: false };
-    if (isAuto(x)) {
-      const k = parseShares(d, x.liveQty);
-      if (k === null || k < 0) return { n: x.value, bad: true, set: false };
-      return { n: roundValue(k * (x.livePx ?? 0), x.currency), shares: k, bad: false, set: k !== x.liveQty };
-    }
-    const n = parseAmount(d, x.value);
-    return { n: n !== null && n >= 0 ? n : x.value, bad: n === null || n < 0, set: n !== null && n >= 0 && n !== x.value };
-  };
-  const changed = a.assets.filter((x) => read(x).set);
-  const bad = a.assets.filter((x) => read(x).bad);
-  const dOf = (list: Asset[]) => list.reduce((s, x) => s + toTwd({ ...x, value: read(x).n }, m.fx) - toTwd(x, m.fx), 0);
-  const dCash = dOf(changed.filter(isCashLike)), dOther = dOf(changed.filter((x) => !isCashLike(x)));
-  // 還沒有任何月結或快照時沒有報酬率可算，不用問
-  const asks = Math.abs(dCash) >= ASK_CASH && (g.records.length > 0 || a.snapshots.length > 0);
-  const [picked, setPicked] = useState<Move | null>(null);
-  const move = picked ?? guessCashMove(dCash, dOther);
-  // 提問冒出來會讓清單變矮，別把正在打字的那一格擠出畫面
-  useEffect(() => {
-    if (asks) document.activeElement?.scrollIntoView({ block: 'nearest' });
-  }, [asks]);
-  const next = a.assets.reduce((s, x) => s + toTwd({ ...x, value: read(x).n }, m.fx), 0);
-
-  const save = () => {
-    if (bad.length) return;
-    if (!changed.length) {
-      // 數字都沒變也算確認過一次
-      setA((s) => ({ refData: confirmed(s.refData) }));
-      toast('市值都沒有變');
-      return onClose();
-    }
-    const pick = (x: Asset) => ({ value: x.value, ...(x.liveQty !== undefined ? { liveQty: x.liveQty } : {}) });
-    const before = new Map(changed.map((x) => [x.id, pick(x)]));
-    const after = new Map(changed.map((x) => { const r = read(x); return [x.id, { value: r.n, ...(r.shares !== undefined ? { liveQty: r.shares } : {}) }]; }));
-    setA((s) => ({ assets: s.assets.map((x) => (after.has(x.id) ? { ...x, ...after.get(x.id) } : x)), refData: confirmed(s.refData) }));
-    const fid = uid();
-    if (asks && move === 'flow') setG((s) => ({ flows: [cashFlow(dCash, '更新市值', fid), ...s.flows] }));
-    toast(`已更新 ${changed.length} 檔`, () => {
-      setA((s) => ({ assets: s.assets.map((x) => (before.has(x.id) ? { ...x, ...before.get(x.id) } : x)) }));
-      setG((s) => ({ flows: s.flows.filter((f) => f.id !== fid) }));
+  const read = readQuick({ g, a }, t);
+  const { changed, bad, asking, early, far, emptied, spent, till, after, linked, net, q, mixed, what, trades } = read;
+  const entry = (id: string) => (read.cells.find((c) => c.x.id === id) as (typeof read.cells)[number]).e;
+  const count = changed.length + bad.length + asking.length;
+  // 換了方向，原本選的答案就不適用了
+  const key = q ? `${q.kind}${Math.sign(q.net)}` : '';
+  const ans: Answer = picked?.key === key ? picked.v : (q?.first ?? { kind: 'flow' });
+  const apply = (id: string) => (d: Books) => applyQuick(d, read, ans, t.keepAim, id);
+  /** 補記以前的：沒填實際金額的，用那天的收盤價算 */
+  const setDay = (x: Asset, day: string) => {
+    put('days', x.id, day);
+    if (day >= (x.liveDay ?? '') || t.closes[x.id]?.day === day) return;
+    void getQuotes([x], closeOn(day)).then((got) => {
+      const hit = got.get(x.id);
+      const p = hit && hit !== 'err' ? priceThen(x, hit, day) : null;
+      if (p) put('closes', x.id, { day, px: p.px });
     });
-    onClose();
   };
-  const close = async () => {
-    if (changed.length && !(await confirm({ title: `放棄剛輸入的 ${changed.length} 筆？`, ok: '放棄', danger: true }))) return;
-    onClose();
-  };
+  const shut = closedDay(g.records);
+  /** 有補記以前的買賣 */
+  const past = trades.some((x) => (t.days[x.id] ?? today()) < (x.liveDay ?? today()));
+  const total = read.list.length ? apply('try')({ g, a }).a.assets.reduce((s, x) => s + toTwd(x, m.fx), 0) : m.total;
 
-  const line = (x: Asset, first: boolean) => {
-    const r = read(x);
-    const d = toTwd({ ...x, value: r.n }, m.fx) - toTwd(x, m.fx);
-    const auto = isAuto(x);
-    const typed = r.set && draft[x.id] !== undefined;
-    return (
-      <div className="upd-r" key={x.id}>
-        <label htmlFor={`u-${x.id}`} className="grow">
-          <b style={{ fontWeight: 600 }}>{x.name || '未命名'}</b>
-          <span className="note" style={{ display: 'block' }}>
-            {r.bad ? (
-              <span className="down">看不懂這個數字</span>
-            ) : auto ? (
-              typed ? <>原 {mask(sharesText(x.liveQty ?? 0))} {unitOf(x)}</> : <>{priceText(x.livePx ?? 0)}，{mask(native(x.value, x.currency))}</>
-            ) : typed ? (
-              <>原 {mask(native(x.value, x.currency))}</>
-            ) : x.currency === 'USD' ? (
-              `≈ ${mask(wan(toTwd(x, m.fx)))}`
-            ) : (
-              ' '
-            )}
-          </span>
-        </label>
-        <div className="affix">
-          <span>{auto ? unitOf(x) : x.currency === 'USD' ? 'US$' : 'NT$'}</span>
-          <input
-            id={`u-${x.id}`}
-            className={cx('in', r.set && 'set')}
-            inputMode="decimal"
-            autoComplete="off"
-            enterKeyHint="next"
-            data-first={first ? '' : undefined}
-            aria-invalid={r.bad}
-            placeholder={mask(auto ? sharesText(x.liveQty ?? 0) : plain(x.value))}
-            value={draft[x.id] ?? ''}
-            onChange={(e) => setDraft((o) => ({ ...o, [x.id]: e.target.value }))}
-          />
-        </div>
-        <span className={cx('r nb dl', d > 0 ? 'up' : d < 0 ? 'down' : 'mut')}>{r.set ? mask(wanSigned(d)) : ''}</span>
-      </div>
-    );
+  /** 存起來。回傳 false＝還有地方要改，游標已經移過去了 */
+  const commit = async (): Promise<boolean> => {
+    setTick((n) => n + 1);
+    const row = (id: string) => document.getElementById(`u-${id}`)?.closest('.upd-r');
+    const stop = bad.length
+      ? row(inOrder(bad)[0].x.id)?.querySelector<HTMLElement>('input')
+      : asking.length
+        ? row(asking[0].x.id)?.querySelector<HTMLElement>('.how-q button')
+        : early.length
+          ? row(early[0].id)?.querySelector<HTMLElement>('input[type=date]')
+          : unsure(q, ans)
+            ? document.querySelector<HTMLElement>('.ask select')
+            : null;
+    stop?.focus();
+    if (stop) return false;
+    if (far.length) {
+      const { x, e } = far[0];
+      const sure = await confirm({
+        title: `${gap(x.name)}真的是 ${mask(native(e.n, x.currency))}？`,
+        body: `原本是 ${mask(native(x.value, x.currency))}，看看有沒有多打或少打一位。`,
+        ok: '沒錯，儲存',
+        no: '再看一下',
+      });
+      if (!sure) return false;
+    }
+    let now = a.assets;
+    const undo = edit((d) => {
+      const n = apply(uid())(d);
+      now = n.a.assets;
+      return n;
+    });
+    const other = ans.kind === 'swap' && q?.kind === 'trade' ? now.find((x) => x.id === ans.with) : undefined;
+    const why = linked
+      ? `，${spent > 0 ? '從' : '放進'}「${till!.name}」${spent > 0 ? '扣' : ''}`
+      : q
+        ? `，${briefOf(q, ans, a.assets)}${other ? `，現在是 ${secret(native(other.value, other.currency))}` : ''}`
+        : '';
+    toast(`已儲存：${tellEntries(changed, now)}${why}`, undo);
+    return true;
   };
+  const save = () => {
+    if (count) return void commit().then((ok) => ok && onClose());
+    // 數字都沒變也算確認過一次
+    setA((s) => ({ refData: { ...s.refData, manualAt: Date.now() } }));
+    toast('已記下：今天確認過，餘額都沒變');
+    onClose();
+  };
+  // 重新打過，就重新選是買、是賣、還是總數
+  const type = (id: string, v: string) =>
+    setT(({ how: { [id]: _, ...how }, ...o }) => ({ ...o, how, text: { ...o.text, [id]: v } }));
+  const start = focus ?? mine.find((x) => x.category === cats[0] && x.value > 0)?.id ?? autos[0]?.id;
+  const row = (x: Asset) => (
+    <Row
+      key={x.id}
+      x={x}
+      e={entry(x.id)}
+      raw={t.text[x.id] ?? ''}
+      paid={t.paid[x.id] ?? ''}
+      fx={m.fx}
+      first={start === x.id}
+      nag={tick > 0 && !!entry(x.id).ask}
+      type={(v) => type(x.id, v)}
+      pick={(h) => put('how', x.id, h)}
+      pay={(v) => put('paid', x.id, v)}
+      day={t.days[x.id] ?? today()}
+      at={t.closes[x.id]?.day === t.days[x.id] ? t.closes[x.id]?.px : undefined}
+      setDay={(v) => setDay(x, v)}
+      shut={shut}
+      y={m.now.getFullYear()}
+      aim={emptied.includes(x.id) ? { on: !t.keepAim[x.id], set: (v) => put('keepAim', x.id, !v) } : undefined}
+    />
+  );
+  // 提問、「買／賣」的選擇冒出來時，清單會變矮、這一列會變高：正在填的那一列整列要留在畫面裡
+  const book = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = book.current?.closest<HTMLElement>('.sheet-b');
+    if (!box) return;
+    const keep = () => {
+      const row = document.activeElement?.closest<HTMLElement>('.upd-r');
+      if (row && box.contains(row)) row.scrollIntoView({ block: 'nearest' });
+    };
+    const ro = new ResizeObserver(keep);
+    ro.observe(box);
+    if (book.current) ro.observe(book.current);
+    return () => ro.disconnect();
+  }, []);
+
+  /** 餘額 0 的收起來，要用再展開。打過字的一直看得到 */
+  const idle = (x: Asset) => !x.value && !(t.text[x.id] ?? '').trim() && x.id !== start;
+  const zero = a.assets.filter(idle);
+  const seen = (l: Asset[]) => l.filter((x) => showZero || !idle(x));
+  const hands = cats
+    .map((c) => ({ c, l: seen(mine.filter((x) => x.category === c)) }))
+    .filter((x) => x.l.length > 0)
+    .map(({ c, l }) => (
+      <section key={c}>
+        <h3>
+          <span className="grow">{catName(c)}</span>
+        </h3>
+        <div className="pairs">{l.map(row)}</div>
+      </section>
+    ));
+  const invest = autos.length > 0 && (
+    <section>
+      <h3>
+        <span className="grow">投資</span>
+        <button
+          type="button"
+          className="btn sm quiet"
+          title={m.closed ? `目前是 ${m.closed} 收盤` : undefined}
+          aria-disabled={quoting}
+          onClick={() => !quoting && void refresh()}
+        >
+          <RefreshCw size="1rem" className={cx(quoting && 'spin')} /> {quoting ? '更新中' : '更新價格'}
+        </button>
+      </h3>
+      <div className="pairs">{seen(autos).map(row)}</div>
+      <button type="button" className="btn quiet flush" onClick={() => open({ k: 'asset', bought: true })}>
+        <Plus size="1rem" /> 買了新的一檔
+      </button>
+    </section>
+  );
+  const noBank = !mine.some((x) => x.category === CASH);
 
   return (
     <Sheet
-      title="更新市值"
-      desc="只填有變的就好。可以直接打算式：20000-3500、+30000、12.5萬"
-      size="full"
-      onClose={close}
-      head={
-        <button className="btn sm quiet" onClick={() => setPaste((v) => (v === null ? '' : null))} aria-pressed={paste !== null}>
-          <ClipboardPaste size={16} /> 貼上
-        </button>
+      title={`${cash ? '改餘額' : isLedger ? '記一筆' : '更新市值'}${BOOK === 'wife' ? `（${BOOK_LABEL.wife}）` : ''}`}
+      desc={
+        isLedger
+          ? `有存提款的帳戶，填新的餘額；有買賣的填股數：買 +10、賣 −10、賣光 0${byHand ? '；手動的填新的市值' : ''}。沒變的不用填。${KEYS_HINT}`
+          : `只填有變的就好。也可以打加減，例如 20000−3500、+30000、12.5 萬。${KEYS_HINT}`
       }
-      pinned={asks && <MoneyQuestion what="現金" delta={dCash} value={move} onChange={setPicked} />}
+      size={autos.length > 0 && mine.length > 0 ? 'full' : 'md'}
+      onClose={onClose}
+      dirty={count > 0}
+      say={
+        asking.length
+          ? `${gap(asking[0].x.name)}：選這 ${sharesText(asking[0].e.n)}\u00a0${unitOf(asking[0].x)}是買、賣，還是現在的總數`
+          : !count
+            ? ''
+            : `${q ? `${what}${q.net > 0 ? '，錢是哪來的？先選好的是' : '，錢去哪了？先選好的是'}${briefOf(q, ans, a.assets)}。` : ''}總資產會變成 ${mask(wan(total))}`
+      }
+      head={
+        <>
+          {(byHand || !isLedger) && !cash && (
+            <button
+              className={isLedger ? 'icon' : 'btn sm quiet'}
+              onClick={() => setPaste((v) => (v === null ? '' : null))}
+              aria-pressed={paste !== null}
+              aria-label="貼上"
+              title="貼上「名稱 數字」，一次填好幾項"
+            >
+              <ClipboardPaste size={isLedger ? '1.125rem' : '1rem'} /> {!isLedger && '貼上'}
+            </button>
+          )}
+          {isLedger && (
+            <button className="btn sm quiet" onClick={() => open({ k: 'flows', tab: 'trades' })}>
+              <History size="1rem" /> 買賣紀錄
+            </button>
+          )}
+        </>
+      }
+      pinned={
+        tick > 0 && bad.length ? (
+          <Problem list={inOrder(bad).map((c) => `「${c.x.name}」${unwrap(c.e.bad as string, mask)}`)} tick={tick} />
+        ) : tick > 0 && asking.length ? (
+          <Problem
+            list={[`${gap(asking.map((c) => c.x.name).join('、'))}還沒選是買、賣，還是現在的總數`]}
+            tick={tick}
+          />
+        ) : tick > 0 && early.length ? (
+          <Problem list={[`${gap(early.map((x) => x.name).join('、'))}的${TOO_SOON}`]} tick={tick} />
+        ) : till && !bad.length && !asking.length ? (
+          <div className="ask" role="group" aria-label={`${what}的錢`}>
+            <span>
+              {mixed
+                ? `買賣${amid(what)}相抵，${spent > 0 ? '還要' : '多出'}`
+                : spent > 0
+                  ? `買${amid(what)}花了`
+                  : `${gap(what)}賣了`}{' '}
+              <b className="nb">{mask(wan(Math.abs(spent)))}</b>，{spent > 0 ? '從哪裡扣？' : '放進哪裡？'}
+            </span>
+            <Seg
+              full
+              label="買賣的錢"
+              value={linked ? 'till' : 'out'}
+              onChange={(v) => setT((o) => ({ ...o, viaTill: v === 'till' }))}
+              options={[
+                {
+                  v: 'till' as const,
+                  label: spent > 0 ? `從「${till.name}」扣` : `放進「${till.name}」`,
+                  off: after < 0,
+                },
+                { v: 'out' as const, label: spent > 0 ? '外面存進來的' : '拿出去用了' },
+              ]}
+            />
+            <span className="note">
+              {linked
+                ? `先${read.put > 0 ? '存進' : '拿出'} ${mask(native(Math.abs(read.put), till.currency))}，再${spent > 0 ? '扣掉買的' : '加上賣的'}，「${till.name}」剩 ${mask(native(after, till.currency))}`
+                : after < 0
+                  ? '那個帳戶不夠付，算外面存進來的'
+                  : `和存提款一起，算${net.cash + net.trade > 0 ? '外面存進來的' : '拿出去用的'}`}
+            </span>
+          </div>
+        ) : q ? (
+          <MoneyQuestion
+            key={key}
+            tried={tick > 0}
+            q={q}
+            what={what}
+            mixed={mixed}
+            assets={a.assets}
+            value={ans}
+            onChange={(v) => setPicked({ key, v })}
+            canFix={trades.length > 0 && q.kind === 'trade'}
+            past={past}
+          />
+        ) : undefined
+      }
       footer={
         <>
-          <div className="grow">
+          <div className="grow sum">
             <div className="note">總資產</div>
-            <div className="nb" style={{ fontWeight: 600 }}>
-              {mask(wan(next))}{' '}
-              {changed.length > 0 && <span className={next >= m.total ? 'up' : 'down'}>{mask(wanSigned(next - m.total))}</span>}
+            <div className="nb">
+              <b>
+                <Unit>{mask(wan(total))}</Unit>
+              </b>{' '}
+              {/* 換幣別、四捨五入差的幾塊錢不用寫 */}
+              {Math.abs(total - m.total) >= 10 && <span>{mask(wanSigned(total - m.total))}</span>}
+              {past && Math.abs(total - m.total) >= 10 && <span className="note">含那天到現在的漲跌</span>}
             </div>
           </div>
-          <button className="btn primary" disabled={bad.length > 0} onClick={save} data-save>
-            {changed.length ? `儲存 ${changed.length} 檔` : '沒有變動'}
+          <button className={cx('btn', count > 0 && 'primary')} onClick={save} data-save>
+            {bad.length === 1
+              ? `先改「${bad[0].x.name}」`
+              : bad.length
+                ? `先改 ${bad.length} 格有問題的`
+                : count
+                  ? `儲存 ${count} 項`
+                  : '都沒變，確認過了'}
           </button>
         </>
       }
@@ -171,7 +530,7 @@ export default function QuickUpdate({ onClose }: { onClose: () => void }) {
             className="in"
             rows={4}
             autoFocus
-            placeholder={'國泰台幣 25,000\n安聯 10.5萬\n定存 600000'}
+            placeholder={'例如\n甲銀行 25,000\n乙基金 10.5 萬'}
             value={paste}
             onChange={(e) => {
               setPaste(e.target.value);
@@ -181,52 +540,79 @@ export default function QuickUpdate({ onClose }: { onClose: () => void }) {
               auto.forEach((x) => delete r.hits[x.id]);
               setMisses(r.misses);
               setIgnored(auto.map((x) => x.name));
-              setDraft((d) => ({ ...d, ...r.hits }));
+              setT((o) => ({ ...o, text: { ...o.text, ...r.hits } }));
             }}
           />
-          <span className={cx('hint', misses.length > 0 && 'bad')}>{misses.length ? `對不到：${misses.slice(0, 3).join('、')}${misses.length > 3 ? '…' : ''}` : ignored.length ? `${ignored.slice(0, 3).join('、')}${ignored.length > 3 ? ` 等 ${ignored.length} 檔` : ''}會自動更新，略過` : '對到的會自動填進下面'}</span>
+          <span className={cx('hint', misses.length > 0 && 'bad')}>
+            {misses.length
+              ? `找不到：${misses.slice(0, 3).join('、')}${misses.length > 3 ? '…' : ''}。請在下面自己填。`
+              : ignored.length
+                ? ''
+                : '對到的會自動填進下面'}
+            {ignored.length > 0 &&
+              `${gap(ignored.slice(0, 3).join('、'))}${ignored.length > 3 ? `等 ${ignored.length} 項` : ''}會自動更新，略過。`}
+          </span>
         </div>
       )}
+      {m.canAuto.length > 0 && (
+        <button type="button" className="tip" onClick={() => open({ k: 'auto' })}>
+          <RefreshCw size="1.125rem" />
+          <span className="grow">
+            {autos.length > 0 && '還有 '}
+            {m.canAuto.length} 項可以自動更新市值，不用再自己填
+            <small>
+              {m.canAuto
+                .slice(0, 5)
+                .map((x) => x.name)
+                .join('、')}
+              {m.canAuto.length > 5 ? '…' : ''}
+            </small>
+          </span>
+          開啟
+        </button>
+      )}
       <div
-        className="upd"
-        onKeyDown={(e) => {
-          if (e.key !== 'Enter' || (e.target as HTMLElement).tagName !== 'INPUT') return;
+        ref={book}
+        className={cx('upd book', autos.length > 0 && mine.length > 0 && 'cols')}
+        onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
+          const el = e.target as HTMLElement;
+          if (e.key !== 'Enter' || e.ctrlKey || e.metaKey || el.tagName !== 'INPUT') return;
           e.preventDefault();
+          // 還沒選買賣的先停在選項上，其他的跳下一格
+          const chip = el
+            .closest('.upd-r')
+            ?.querySelector<HTMLElement>('.how-q:not(:has([aria-pressed="true"])) .seg button');
+          if (chip) return chip.focus();
           const all = [...e.currentTarget.querySelectorAll<HTMLInputElement>('input')];
-          const n = all[all.indexOf(e.target as HTMLInputElement) + 1];
+          const n = all[all.indexOf(el as HTMLInputElement) + 1];
           if (n) n.focus();
           else document.querySelector<HTMLButtonElement>('[data-save]')?.focus();
         }}
       >
-        {cats.map((c, ci) => (
-          <section key={c} style={{ '--c': colorOf(c) } as CSSProperties}>
-            <h3><i />{c}</h3>
-            {mine.filter((x) => x.category === c).map((x, i) => line(x, ci === 0 && i === 0))}
-          </section>
-        ))}
-        {autos.length > 0 && (
-          <section className="autos">
-            <h3>
-              自動更新
-              <span className="note grow">{m.closed ? `${m.closed} 收盤。` : ''}買賣過才要改股數</span>
-              <button type="button" className="btn sm quiet" disabled={quoting} onClick={async () => { const f = await refreshQuotes(); toast(f.length ? `${f.slice(0, 2).join('、')}${f.length > 2 ? ` 等 ${f.length} 檔` : ''}抓不到，等一下再試` : '股價已是最新'); }}>
-                <RefreshCw size={14} className={cx(quoting && 'spin')} /> {quoting ? '抓取中' : '抓最新'}
-              </button>
-            </h3>
-            {autos.map((x) => line(x, false))}
-          </section>
-        )}
-        {m.canAuto.length > 0 && (
-          <button type="button" className="tip" onClick={() => open({ k: 'auto' })}>
-            <RefreshCw size={16} />
-            <span className="grow">
-              <b>{autos.length > 0 && '還有 '}{m.canAuto.length} 檔可以自動更新市值</b>
-              <small>{m.canAuto.slice(0, 5).map((x) => x.name).join('、')}{m.canAuto.length > 5 ? '…' : ''}</small>
-            </span>
-            開啟
+        <div>
+          {hands}
+          {noBank && (
+            <p className="note">
+              <Zh>還沒有現金帳戶。加一個，買賣的錢才有地方進出。</Zh>
+            </p>
+          )}
+          <button type="button" className="btn quiet flush" onClick={() => open({ k: 'asset', category: CASH })}>
+            <Plus size="1rem" /> 新增現金帳戶
           </button>
-        )}
+        </div>
+        {invest && <div>{invest}</div>}
       </div>
+      {zero.length > 0 && (
+        <button
+          type="button"
+          className="btn quiet flush"
+          aria-expanded={showZero}
+          onClick={() => setShowZero(!showZero)}
+        >
+          {showZero ? <ChevronUp size="1rem" /> : <ChevronDown size="1rem" />}
+          {showZero ? '收起餘額 0 的' : `另外 ${zero.length} 項餘額是 0`}
+        </button>
+      )}
     </Sheet>
   );
 }
