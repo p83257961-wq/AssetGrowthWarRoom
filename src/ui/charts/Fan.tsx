@@ -1,5 +1,5 @@
 import { useMemo, useRef, type ReactNode } from 'react';
-import { smooth } from '../../data/simulate';
+import { fitted } from '../../data/simulate';
 import {
   Caption,
   Grid,
@@ -29,6 +29,8 @@ export function FanChart(
     /** 橫軸刻度候選，會依寬度挑 */
     ticks: { i: number; label: string }[];
     axis: (v: number) => string;
+    /** 金額遮起來：左邊的刻度不寫，位置留著 */
+    veil?: boolean;
     readout: (m: number) => ReactNode;
     summary: string;
     aside?: ReactNode;
@@ -43,11 +45,11 @@ export function FanChart(
   const q = useMemo((): Bands => {
     const jumps = p.events.map((e) => e.month).filter((m) => m > 0 && m < n);
     return {
-      p10: smooth(p.p10, jumps),
-      p25: smooth(p.p25, jumps),
-      p50: smooth(p.p50, jumps),
-      p75: smooth(p.p75, jumps),
-      p90: smooth(p.p90, jumps),
+      p10: fitted(p.p10, jumps),
+      p25: fitted(p.p25, jumps),
+      p50: fitted(p.p50, jumps),
+      p75: fitted(p.p75, jumps),
+      p90: fitted(p.p90, jumps),
     };
   }, [p.p10, p.p25, p.p50, p.p75, p.p90, p.events, n]);
   // 上緣取 P90 即可，太極端的路徑不值得把整張圖壓扁
@@ -99,7 +101,7 @@ export function FanChart(
       <div className="chart" ref={ref} aria-label={p.summary} {...h.bind} style={{ height: rem(H) }}>
         {w > 0 && (
           <svg viewBox={`0 0 ${w} ${H}`} aria-hidden="true">
-            <Grid ticks={ticks} y={y} left={L} right={w - R} text={p.axis} />
+            <Grid ticks={ticks} y={y} left={L} right={w - R} text={p.veil ? undefined : p.axis} />
             {p.ticks
               .filter((_, k) => k % every === 0)
               .map((t) => (

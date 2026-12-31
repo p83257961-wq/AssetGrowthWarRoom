@@ -16,7 +16,7 @@ import {
   useWidth,
   type P,
 } from './base';
-import { curve, segments, start, straight, under } from './curve';
+import { curve, segments, start, under } from './curve';
 
 export interface Pt {
   /** YYYY-MM。橫軸照實際間隔排，中間漏記的月份會空出來 */
@@ -100,8 +100,7 @@ function MainLine({
   /** 一個月有多寬 */
   band: number;
 }) {
-  // 回檔用直線：平滑之後會像真的在月中反彈過
-  const segs = drop ? straight(pts) : segments(pts);
+  const segs = segments(pts);
   const kind = (i: number) => {
     const q = seen[i + 1];
     // 一直在高點的那幾段不要搶眼
@@ -154,6 +153,8 @@ export function TrendChart(p: {
   /** first＝最左邊那一個，要寫出年份 */
   tick: (k: string, first: boolean) => string;
   axis: (v: number) => string;
+  /** 金額遮起來：左邊的刻度不寫，位置留著 */
+  veil?: boolean;
   prefer: (k: string) => boolean;
   readout: (i: number) => ReactNode;
   /** 圖下面的說明，跟著指到的那一格變 */
@@ -201,7 +202,7 @@ export function TrendChart(p: {
   const end = all[n - 1];
   const now = !!points[n - 1]?.live && end;
 
-  const plain = drawn.length > 1 && (drop ? start(drawn[0]) + straight(drawn).join('') : curve(drawn));
+  const plain = drawn.length > 1 && curve(drawn);
   const ribs = Math.max(1, Math.ceil(12 / Math.max(1, band)));
   /** 每個月一條細線，順著看得出是哪一個月 */
   const rib = (thin: boolean) =>
@@ -233,7 +234,7 @@ export function TrendChart(p: {
       >
         {w > 0 && n > 0 && (
           <svg viewBox={`0 0 ${w} ${H}`} aria-hidden="true">
-            <Grid ticks={ticks} y={y} left={L} right={w - right} text={p.axis} zero={lo < 0} />
+            <Grid ticks={ticks} y={y} left={L} right={w - right} text={p.veil ? undefined : p.axis} zero={lo < 0} />
             {pickTicks(xs, 58, (i) => p.prefer(points[i].key)).map((i, k, all) => {
               // 每換一年，第一個寫到的月份要帶年份
               const year = !k || points[i].key.slice(0, 4) !== points[all[k - 1]].key.slice(0, 4);
