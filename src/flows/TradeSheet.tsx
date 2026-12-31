@@ -3,13 +3,22 @@ import { Trash2 } from 'lucide-react';
 import { useApp } from '../ctx';
 import { toTwd } from '../data/alloc';
 import { closedDay } from '../data/calc';
-import { badTrade, editTrade, laterTrades, lockedTrade, removeTrade, stuckTrade } from '../data/edit';
+import {
+  acctOf,
+  badTrade,
+  canReseat,
+  editTrade,
+  laterTrades,
+  lockedTrade,
+  removeTrade,
+  stuckTrade,
+} from '../data/edit';
 import { closedNote, TOO_SOON } from '../data/entry';
 import { gap, isDay, monthName, native, parseAmount, secret, today, wan, ymdOf } from '../data/format';
 import { hostOf } from '../data/ops';
 import { parseShares, priceText, sharesText } from '../data/quotes';
 import { unitOf } from '../data/ticker';
-import type { Trade } from '../data/types';
+import { CASH, type Trade } from '../data/types';
 import { AmountField, Field, Problem, Sheet, Zh, confirm, toast } from '../ui/kit';
 import { useMask } from '../ui/prefs';
 
@@ -26,7 +35,7 @@ const why = (t: Trade, kind: ReturnType<typeof lockedTrade>, y: number) =>
           : '帳裡沒有現金帳戶可以退，先新增一個';
 export const kindOf = (t: Trade) => (!t.qty ? '股息' : t.qty > 0 ? '買' : '賣');
 
-/** 改一筆買賣：股數、實際花了（拿回）多少、哪一天。改完，股數和帳戶的餘額一起跟著動 */
+/** 改一筆買賣：股數、實際花了（拿回）多少、哪一天、用哪個帳戶。改完，股數和帳戶的餘額一起跟著動 */
 export default function TradeSheet({
   t,
   onBack,
@@ -57,6 +66,11 @@ export default function TradeSheet({
   const [count, setCount] = useState(String(was.qty));
   const [paid, setPaid] = useState(String(was.paid));
   const [date, setDate] = useState(t.date);
+  /** 錢從哪個帳戶進出。用外面的錢買的、拿出去用掉的就沒有 */
+  const home = acctOf(a.assets, t);
+  const banks = a.assets.filter((z) => z.category === CASH);
+  const [bank, setBank] = useState(home?.id ?? '');
+  const next = home && bank !== home.id ? banks.find((z) => z.id === bank) : undefined;
   const [tick, setTick] = useState(0);
   const q = t.qty ? parseShares(count) : 0;
   const n = parseAmount(paid);
@@ -64,7 +78,7 @@ export default function TradeSheet({
   const noDate = !isDay(date) || date > today();
   const early = !noDate && date <= closedDay(g.records);
   const changed = date !== t.date;
-  const to = { qty: q ?? 0, twd: (n ?? 0) * rate, date };
+  const to = { qty: q ?? 0, twd: (n ?? 0) * rate, date, ...(next ? { acct: next.id } : {}) };
   const bad = q !== null && n !== null ? badTrade(books, t, to) : null;
   const errors = [
     t.qty !== 0 && !(q !== null && q > 0) && `${unit}數${count.trim() ? '看不懂，寫法像 10、3.5' : '還沒填'}`,
@@ -72,14 +86,16 @@ export default function TradeSheet({
     noDate && (isDay(date) ? TOO_SOON : '日期還沒選'),
     bad === 'shares' && `手上沒有那麼多${unit}可以賣`,
     bad === 'cash' && '現金帳戶的餘額不夠扣',
+    bad === 'moved' &&
+      (t.twd > 0 ? `「${next?.name}」的餘額不夠扣` : `「${home?.name}」裡的這筆錢已經用掉了，換不過去`),
   ].filter(Boolean) as string[];
-  const same = q === was.qty && n === was.paid && date === t.date;
+  const same = q === was.qty && n === was.paid && date === t.date && !next;
   const save = () => {
     setTick((v) => v + 1);
     if (errors.length) return;
     if (!same)
       toast(
-        `已儲存：${gap(t.name)}${kind}${t.qty ? ` ${secret(sharesText(q as number))}\u00a0${unit}` : ''}，${t.twd > 0 ? '花了' : '拿回'} ${secret(native(n as number, t.currency))}${changed ? `，日期 ${ymdOf(date, y)}` : ''}`,
+        `已儲存：${gap(t.name)}${kind}${t.qty ? ` ${secret(sharesText(q as number))}\u00a0${unit}` : ''}，${t.twd > 0 ? '花了' : '拿回'} ${secret(native(n as number, t.currency))}${changed ? `，日期 ${ymdOf(date, y)}` : ''}${next ? `，改${t.twd > 0 ? `從「${next.name}」扣` : `放進「${next.name}」`}` : ''}`,
         edit((d) => editTrade(d, t.id, to))
       );
     onBack();
@@ -102,10 +118,10 @@ export default function TradeSheet({
   };
   const acct = a.assets.find((z) => z.id === t.acct);
   // 少拿回的錢，那個帳戶現在不夠扣：說清楚差的從哪裡來
-  const less = (t.twd > 0 ? 1 : -1) * Math.round(to.twd) - t.twd - (acct ? toTwd(acct, rate) : 0);
+  const less = (t.twd > 0 ? 1 : -1) * Math.round(to.twd) - t.twd - (home ? toTwd(home, rate) : 0);
   const spill =
-    acct && !bad && less >= 1 && t.twd !== 0 && n !== null
-      ? `「${acct.name}」不夠扣，差的 ${mask(wan(less))}從別的現金帳戶扣`
+    home && !next && !bad && less >= 1 && t.twd !== 0 && n !== null
+      ? `「${home.name}」不夠扣，差的 ${mask(wan(less))}從別的現金帳戶扣`
       : undefined;
   return (
     <Sheet
@@ -229,8 +245,25 @@ export default function TradeSheet({
               )}
             </Field>
           </div>
+          {canReseat(books, t) && banks.length > 1 && (
+            <Field label={t.twd > 0 ? '從哪個帳戶扣' : '放進哪個帳戶'}>
+              {(id) => (
+                <select id={id} className="in" value={bank} onChange={(e) => setBank(e.target.value)}>
+                  {banks.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.name}（{mask(native(z.value, z.currency))}）
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          )}
           <p className="note">
-            <Zh>{`改了之後，${t.qty ? `${unit}數和` : ''}${acct ? `「${acct.name}」的餘額` : '存提款'}會一起跟著改。帳戶選錯的話，刪掉重記一筆。`}</Zh>
+            <Zh>
+              {home
+                ? `改了之後，${t.qty ? `${unit}數和` : ''}${next ? '兩個帳戶' : `「${home.name}」`}的餘額會一起跟著改。`
+                : `改了之後，${t.qty ? `${unit}數和` : ''}存提款會一起跟著改。`}
+            </Zh>
           </p>
           <button type="submit" hidden />
         </form>

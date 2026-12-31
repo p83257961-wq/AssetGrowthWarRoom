@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Trash2 } from 'lucide-react';
+import { syncStatus } from '../books';
 import { useApp } from '../ctx';
 import { buildSnapshot, gapMonths, pinSnapshots, upsertSnapshot } from '../data/alloc';
 import { recordRow } from '../data/close';
@@ -140,6 +141,8 @@ export default function RecordSheet({ month, onClose }: { month?: string; onClos
   const wasNext = next && m.series.find((r) => r.month === next.month)?.rate;
   const jump = !!next && Math.abs(next.rate as number) > 40 && !(Math.abs(wasNext ?? 0) > 40);
   const rate = sim?.rate ?? null;
+  /** 這台還沒跟上雲端：別台記的存提款、買賣還沒過來，現在結會少算 */
+  const behind = () => !editing && !late && ['offline', 'connecting', 'error', 'denied'].includes(syncStatus());
   const market = sim?.gain ?? 0;
   const flow = sim?.gain != null ? change - sim.gain - sim.fixed : v.in - v.out;
   const span = sim && sim.cover > 1 ? `${sim.cover} 個月合計` : '';
@@ -149,6 +152,16 @@ export default function RecordSheet({ month, onClose }: { month?: string; onClos
   const save = async () => {
     setTick((x) => x + 1);
     if (errors.length) return;
+    if (
+      behind() &&
+      !(await confirm({
+        title: '這台還沒同步',
+        body: '別台記的存提款和買賣還沒過來，現在結可能會少算。連上網、上面寫「已同步」之後再結比較準。',
+        ok: '還是要結',
+        no: '等同步好',
+      }))
+    )
+      return;
     if (
       ((wild && prev) || jump) &&
       !(await confirm({

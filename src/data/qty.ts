@@ -165,12 +165,13 @@ export const turnOff = ({ id, w = 0 }: Op): Op => {
   return { id, d: 0, off: true, w: Math.max(stamp(`off-${id}`), w + 1) };
 };
 /** 開關自動更新、換代號之後，數量的單位不一樣了：以前改過的那幾次照金額換算過來。
-    編號留著，另一台沒換到的那幾筆才補得上；更正也留著，月結才知道那筆錢已經在帳裡。拆股就不用了 */
-export const recast = (ops: Op[] | undefined, px: number): Op[] =>
-  (ops ?? []).flatMap((o): Op[] => {
+    編號留著，另一台沒換到的那幾筆才補得上；更正也留著，月結才知道那筆錢已經在帳裡。拆股就不用了。
+    q＝換好之後一共有多少：核對過的那次「當時應該有多少」要跟著換，不然別台之後刪掉更早的一筆，會少掉那幾股 */
+export function recast(ops: Op[] | undefined, px: number, q: number): Op[] {
+  const out = (ops ?? []).flatMap((o): Op[] => {
     if (o.off) return [o];
     if (o.fix && (!o.px || timesOf(o) !== 1)) return [];
-    const { id, d, fx, w, day, c, t, tc, all, v, r, fix } = o;
+    const { id, d, fx, w, day, c, t, tc, all, v, r, fix, to, n } = o;
     const k = (o.px ?? 1) / px;
     const aim = t === undefined ? {} : { t: t * k, tc, ...(all ? { all } : {}), ...(v ? { v } : {}) };
     const rest = {
@@ -181,8 +182,16 @@ export const recast = (ops: Op[] | undefined, px: number): Op[] =>
       ...(day ? { day } : {}),
       ...(r ? { r } : {}),
     };
-    return [{ id, d: d * k, px, ...rest, ...(fix ? { fix } : {}) }];
+    const said =
+      fix && to !== undefined ? { fix, to: 0, ...(n === undefined ? {} : { n: n * k }) } : fix ? { fix } : {};
+    return [{ id, d: d * k, px, ...rest, ...said }];
   });
+  let at = q - out.reduce((s, o) => s + o.d, 0);
+  return out.map((o) => {
+    at += o.d;
+    return o.to === undefined ? o : { ...o, to: at };
+  });
+}
 
 /** 一筆紀錄換成別的幣別：k＝原本的一塊是新的幾塊。fx＝換成美元的話，用的匯率 */
 export function inCurrency(o: Op, k: number, shares: boolean, fx?: number): Op {

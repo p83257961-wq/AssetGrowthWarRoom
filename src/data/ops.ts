@@ -37,6 +37,14 @@ export function timesOf(o: Op): number {
   return k > 1.3 || k < 0.77 ? k : 1;
 }
 
+/** 整個填成多少的：重填餘額，或核對之後更正的股數。拆股不算，那是倍數 */
+export const isSet = (o: Op) => o.to !== undefined && (!o.fix || !!o.px);
+/** now 比 was 多拆過幾倍 */
+export const splitSince = (was: Op[] = [], now: Op[] = []): number => {
+  const more = (x: Op[], y: Op[]) => x.reduce((k, o) => (y.some((p) => p.id === o.id) ? k : k * timesOf(o)), 1);
+  return more(now, was) / more(was, now);
+};
+
 /** 以前的某一筆，到目前為止被改掉多少：t＝數量（照當時的單位）、c＝原幣金額；k＝那之後一共拆成幾倍；host＝那一筆本身 */
 export function changed(ops: Op[], aim: string): { t: number; c: number; k: number; host?: Op } {
   let [f, at, t, c] = [1, 1, 0, 0];
@@ -50,6 +58,19 @@ export function changed(ops: Op[], aim: string): { t: number; c: number; k: numb
   }
   return { t, c, k: f / at, ...(host ? { host } : {}) };
 }
+/** 一筆買賣的錢後來換過帳戶的：最後換到哪個帳戶、換的是哪一次。沒換過就是 undefined。until＝只看那時候以前換的 */
+export function seatOf(
+  list: { id: string; ops?: Op[] }[],
+  aim: string,
+  until = Infinity
+): { id: string; op: Op } | undefined {
+  let last: { id: string; op: Op } | undefined;
+  for (const x of list)
+    for (const o of x.ops ?? [])
+      if (o.mv !== undefined && !o.off && aimOf(o.id) === aim && (o.w ?? 0) <= until)
+        if (!last || (o.w ?? 0) >= (last.op.w ?? 0)) last = { id: x.id, op: o };
+  return last;
+}
 /** 按過復原的是哪幾次。復原之後又重做一次（這次換了帳戶）的不算 */
 export const undone = (ops: Op[]): Op[] => {
   const on = new Set(ops.filter((o) => !o.off).map((o) => o.id));
@@ -62,19 +83,27 @@ export function orphans(ops: Op[], all: Op[] = ops): Set<string> {
   return new Set(lost.map((o) => o.id));
 }
 
+/** 同一筆紀錄有沒有不一樣。欄位的先後不管：剛記的和從雲端讀回來的，順序會不同 */
+export const alike = (x: Op | undefined, y: Op | undefined): boolean => {
+  if (!x || !y) return x === y;
+  const [p, q] = [x, y].map((o) => Object.entries(o).filter(([, v]) => v !== undefined));
+  return p.length === q.length && p.every(([k, v]) => y[k as keyof Op] === v);
+};
+
 type Seen = Map<string, Pick<Op, 'w' | 'v' | 'off'>>;
 /** 兩台同時動了同一筆買賣，只能算一邊的，規則和買賣紀錄那邊一樣：一台改、一台刪，算改的
     （除非刪的時候看到的是更新的那一版）；兩台都改，算比較晚的。
     錢可能進出不同的帳戶，所以整本帳一起看。每一份是「編號 → 什麼時候記的」；回傳 mine 這邊不算數的那幾次 */
 export function beaten(mine: Seen, theirs: Seen, base: Seen): Set<string> {
   const fresh = (x: Seen, y: Seen) => {
-    /** 每一筆：最後一次改是什麼時候；刪掉了沒，刪的時候看到的是哪一版 */
-    const out = new Map<string, { edit: number; gone?: number }>();
+    /** 每一筆：最後一次改是什麼時候、哪一次；刪掉了沒，刪的時候看到的是哪一版 */
+    const out = new Map<string, { edit: number; id: string; gone?: number }>();
     for (const [id, { w = 0, v = 0, off }] of x) {
       const aim = isCut(id) ? '' : aimOf(id);
       if (!aim || off || y.has(id) || base.has(id)) continue;
-      const had = out.get(aim) ?? { edit: 0 };
-      out.set(aim, editOf(id) ? { ...had, edit: Math.max(had.edit, w) } : { ...had, gone: v });
+      const had = out.get(aim) ?? { edit: 0, id: '' };
+      const newer = w > had.edit || (w === had.edit && id > had.id);
+      out.set(aim, !editOf(id) ? { ...had, gone: v } : newer ? { ...had, edit: w, id } : had);
     }
     return out;
   };
@@ -83,7 +112,9 @@ export function beaten(mine: Seen, theirs: Seen, base: Seen): Set<string> {
   for (const [aim, x] of m) {
     const y = t.get(aim);
     if (!y || (x.gone !== undefined && y.gone !== undefined)) continue;
-    if (x.gone !== undefined ? y.edit > x.gone : x.edit <= (y.gone ?? y.edit - 1)) lost.add(aim);
+    // 兩台都改、時間剛好一樣的，看編號：每一台都要挑到同一次
+    const older = x.edit < y.edit || (x.edit === y.edit && x.id < y.id);
+    if (x.gone !== undefined ? y.edit > x.gone : y.gone !== undefined ? x.edit <= y.gone : older) lost.add(aim);
   }
   return new Set(
     [...mine.keys()].filter((id) => !isCut(id) && lost.has(aimOf(id)) && !theirs.has(id) && !base.has(id))

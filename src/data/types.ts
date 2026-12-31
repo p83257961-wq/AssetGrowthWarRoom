@@ -66,6 +66,10 @@ export interface Op {
   s?: number;
   /** 賣的時候的平均成本：之後賣光了又買，才知道原本是多少 */
   avg?: number;
+  /** 這筆買賣的錢，後來改成從這個帳戶進出。寫的是換好之後，這一筆一共花了多少台幣（賣的是負的） */
+  mv?: number;
+  /** 付錢的帳戶那時候已經移除，錢從這裡進出：和當初比，那一筆一共差多少台幣。之後帳戶又復原了，才知道要換回去多少 */
+  h?: number;
 }
 export interface Asset {
   id: string;

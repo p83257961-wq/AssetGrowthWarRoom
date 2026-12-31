@@ -232,7 +232,8 @@ export const Grid = ({
   y: (v: number) => number;
   left: number;
   right: number;
-  text: (v: number) => string;
+  /** 沒給就不寫刻度 */
+  text?: (v: number) => string;
   /** 0 那條線畫清楚一點 */
   zero?: boolean;
 }) => (
@@ -240,9 +241,11 @@ export const Grid = ({
     {ticks.map((t) => (
       <g key={t}>
         <line className={t === 0 && zero ? 'zero' : 'grid'} x1={left} x2={right} y1={y(t)} y2={y(t)} />
-        <text x={left - 12} y={y(t) + 4} textAnchor="end">
-          {text(t)}
-        </text>
+        {text && (
+          <text x={left - 12} y={y(t) + 4} textAnchor="end">
+            {text(t)}
+          </text>
+        )}
       </g>
     ))}
   </>

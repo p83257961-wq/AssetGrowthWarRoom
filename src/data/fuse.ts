@@ -15,7 +15,21 @@ import { STAMPS } from './types';
 import { inOf, outOf, recordDay } from './calc';
 import { monthName } from './format';
 import { mergeFields, mergeList, mergeMap, mergeValue, same, undoFields } from './merge';
-import { aimOf, beaten, changed, costOf, hostOf, isAt, isCut, orphans, twdOf, undoAverage } from './ops';
+import {
+  aimOf,
+  beaten,
+  changed,
+  costOf,
+  cutId,
+  hostOf,
+  isAt,
+  isCut,
+  KEEP,
+  orphans,
+  seatOf,
+  twdOf,
+  undoAverage,
+} from './ops';
 import { add, exchange, inCurrency, isAuto, isMoney, qtyOf, reprice, roundQty, roundValue, turnOff } from './qty';
 import { carry, fuseQty, leftOver, matchOver, overOf, undoQty, withOps, withoutOps, type Over } from './fuseqty';
 
@@ -126,6 +140,22 @@ const drop = (list: Asset[], ids: Set<string>) =>
   ids.size ? list.map((x) => (x.ops?.some((o) => ids.has(o.id)) ? withoutOps(x, ids) : x)) : list;
 /** 一筆買賣或存款被復原了：別台後來改它、刪它，錢可能退在別的帳戶，那幾次也一起拿掉 */
 export const follow = (list: Asset[]): Asset[] => drop(list, orphans(list.flatMap((x) => x.ops ?? [])));
+/** 換過帳戶的那一筆，後來整個不見了（另一台還原到更早以前）：在別的帳戶為它進出的也不算。
+    紀錄太多、只是從最前面被擠掉的，不是不見了 */
+function strays(b: Asset[], list: Asset[]): Set<string> {
+  const ops = list.flatMap((x) => x.ops ?? []);
+  const aims = new Set(ops.filter((o) => o.mv !== undefined && !o.off).map((o) => aimOf(o.id)));
+  if (!aims.size) return new Set();
+  const now = byId(list);
+  const plain = ops.filter((o) => !aimOf(o.id));
+  const lost = b.flatMap((x) => {
+    const left = now.get(x.id)?.ops ?? [];
+    const pushed = (o: Op) => left.length >= KEEP && (o.w ?? 0) <= (left[0].w ?? 0);
+    return (x.ops ?? []).filter((o) => !aimOf(o.id) && !plain.some((p) => p.id === o.id) && !pushed(o));
+  });
+  const gone = [...aims].filter((aim) => hostOf(lost, aim) && !hostOf(plain, aim));
+  return new Set(ops.filter((o) => gone.includes(aimOf(o.id))).map((o) => o.id));
+}
 /** 新增又復原的：收在移除過的那邊，每一次都不算 */
 export const voided = (x: Asset): Asset => {
   const { liveDca: _, liveDue: _d, ...rest } = x;
@@ -167,7 +197,7 @@ export function fuseAssets(
     gone: (x, y) => afterRemoval(x, y, note),
   });
   // 一台移除了，另一台後來又買、又存：還有東西在，就還在帳裡
-  return balance(refund(once(goHome(follow(out))))).map((x) =>
+  return balance(squareUp(refund(once(goHome(follow(drop(out, strays(b ?? [], out)))))))).map((x) =>
     x.gone && qtyOf(x) >= (isAuto(x) ? 1e-6 : 1) ? { ...x, gone: undefined } : x
   );
 }
@@ -180,7 +210,9 @@ export function refund(list: Asset[]): Asset[] {
     const had = x.ops.filter((o) => isCut(o.id));
     const hosts = x.ops.filter((o) => !aimOf(o.id) && !o.off);
     const want = cuts.flatMap((o) => {
-      const host = hostOf(hosts, aimOf(o.id));
+      // 錢後來換到別的帳戶去的，從那個帳戶退
+      const seat = seatOf(list, aimOf(o.id));
+      const host = !seat ? hostOf(hosts, aimOf(o.id)) : seat.id === x.id ? seat.op : undefined;
       // 餘額是照實際看到的填的，本來就沒有多收
       const d = host && host.to === undefined ? roundValue(-twdOf(o) / (host.fx ?? 1), x.currency) : 0;
       return d ? [{ id: o.id, d, w: o.w, ...(host?.fx ? { fx: host.fx } : {}) }] : [];
@@ -196,38 +228,87 @@ export function refund(list: Asset[]): Asset[] {
     return more.length ? withOps(bare, [...(bare.ops ?? []), ...more]) : bare;
   });
 }
+/** 拿掉其中一次。後面又改過同一筆的，它寫的「一共差多少」也跟著少這一次，實際動的金額才不會變 */
+function takeOut(x: Asset, o: Op): Asset {
+  const after = (p: Op) => p.t !== undefined && aimOf(p.id) === aimOf(o.id) && (p.w ?? 0) > (o.w ?? 0);
+  const less = (p: Op): Op => ({ ...p, t: (p.t as number) - o.d, tc: (p.tc ?? 0) - costOf(o) });
+  return withOps(
+    x,
+    (x.ops ?? []).filter((p) => p.id !== o.id).map((p) => (after(p) ? less(p) : p))
+  );
+}
 /** 改、刪一筆買賣的時候，付錢的帳戶剛好被移除了，錢只好從別的帳戶進出；後來移除的那台又按了復原：
     帳戶回來了，那筆錢也要換回原本的帳戶，不然兩邊都不對。帳戶裡的錢真的搬走了的（移除沒有復原）就不用換 */
 function goHome(list: Asset[]): Asset[] {
-  const hostIn = (x: Asset, id: string) => {
-    const ops = (x.ops ?? []).filter((p) => !aimOf(p.id));
-    const o = hostOf(ops, aimOf(id));
-    const emptied = o && ops.some((p) => p.to !== undefined && !p.fix && !p.off && (p.w ?? 0) >= (o.w ?? 0));
-    return o?.off || emptied ? undefined : o;
-  };
+  const plain = (x: Asset) => (x.ops ?? []).filter((p) => !aimOf(p.id));
   let out = list;
+  /** 記這一次的時候，那一筆的錢已經換到哪個帳戶。沒換過的，就是當初付錢的那個 */
+  const seat = (o: Op) => seatOf(out, aimOf(o.id), (o.w ?? 0) - 0.5);
+  const hostIn = (x: Asset, o: Op) => {
+    const at = seat(o);
+    const host = !at ? hostOf(plain(x), aimOf(o.id)) : at.id === x.id ? at.op : undefined;
+    const emptied = host && plain(x).some((p) => p.to === 0 && !p.fix && !p.off && (p.w ?? 0) >= (host.w ?? 0));
+    return host?.off || emptied ? undefined : host;
+  };
   for (const b of list.filter(isMoney)) {
-    const own = (b.ops ?? []).filter((p) => !aimOf(p.id));
-    const away = (b.ops ?? []).filter((o) => aimOf(o.id) && !isCut(o.id) && !o.off && !hostOf(own, aimOf(o.id)));
+    // 使用者自己把錢換到這個帳戶的，就照他換的
+    const away = (b.ops ?? []).filter((o) => {
+      if (!aimOf(o.id) || isCut(o.id) || o.off || o.mv !== undefined) return false;
+      const at = seat(o);
+      return at ? at.id !== b.id : !hostOf(plain(b), aimOf(o.id));
+    });
     for (const o of away) {
-      const home = out.find((x) => x.id !== b.id && isMoney(x) && !x.gone && hostIn(x, o.id));
-      const host = home && hostIn(home, o.id);
+      const home = out.find((x) => x.id !== b.id && isMoney(x) && !x.gone && hostIn(x, o));
+      const host = home && hostIn(home, o);
       if (!home || !host) continue;
       const there = home.ops?.some((p) => p.id === o.id);
       // 帳戶不夠扣、差的從別的帳戶拿的，兩邊本來就都有
       if (there && !o.all) continue;
       const k = (o.fx ?? 1) / (host.fx ?? 1);
-      const more = o.all ? { ...o, d: -host.d, t: -host.d, tc: -costOf(host) } : inCurrency(o, k, false);
-      const { fx: _, ...bare } = more;
-      const back: Op = { ...bare, ...(host.fx ? { fx: host.fx } : {}) };
+      const { fx: _, ...bare } = inCurrency(o, k, false);
+      // 「一共差多少」：有寫和當初比差多少的照寫的，不然接在那邊之前改過的後面
+      const had = (home.ops ?? []).filter((p) => (p.w ?? 0) < (o.w ?? 0));
+      const was = changed(had, aimOf(o.id));
+      const all = o.h === undefined || host.mv !== undefined ? undefined : o.h / (host.fx ?? 1);
+      const sum = o.all
+        ? { d: -host.d, t: -host.d, tc: -costOf(host) }
+        : { t: all ?? was.t + bare.d, tc: all ?? was.c + costOf(bare) };
+      const { h: _h, ...rest } = bare;
+      const back: Op = { ...rest, ...sum, ...(host.fx ? { fx: host.fx } : {}) };
       out = out.map((x) =>
-        x.id === b.id
-          ? withoutOps(x, new Set([o.id]))
-          : x.id === home.id && !there
-            ? withOps(x, [...(x.ops ?? []), back])
-            : x
+        x.id === b.id ? takeOut(x, o) : x.id === home.id && !there ? withOps(x, [...(x.ops ?? []), back]) : x
       );
     }
+  }
+  return out;
+}
+/** 付錢的帳戶移除之後才改、才刪的，錢從別的帳戶進出（h＝和當初比一共差多少）。那一筆後來又變了
+    （多賣的那幾股不算了、別台那次沒算數），每個帳戶加起來還是要剛好差 h：從最後那次補 */
+function squareUp(list: Asset[]): Asset[] {
+  const banks = list.filter(isMoney);
+  const last = new Map<string, { id: string; o: Op }>();
+  for (const x of banks)
+    for (const o of x.ops ?? []) {
+      if (o.off || !aimOf(o.id) || isCut(o.id)) continue;
+      const had = last.get(aimOf(o.id))?.o;
+      if (!had || (o.w ?? 0) > (had.w ?? 0) || (o.w === had.w && o.h !== undefined))
+        last.set(aimOf(o.id), { id: x.id, o });
+    }
+  let out = list;
+  for (const [aim, { id, o }] of last) {
+    if (o.h === undefined || list.some((x) => x.ops?.some((p) => p.id === cutId(aim)))) continue;
+    const all = banks.flatMap((x) => (x.ops ?? []).filter((p) => !p.off && aimOf(p.id) === aim));
+    const off = (o.h - all.reduce((s, p) => s + twdOf(p), 0)) / (o.fx ?? 1);
+    if (Math.abs(off * (o.fx ?? 1)) < 1 || all.some((p) => p.mv !== undefined)) continue;
+    const more = (p: Op): Op => ({ ...p, d: p.d + off, t: (p.t ?? p.d) + off, tc: (p.tc ?? p.d) + off });
+    out = out.map((x) =>
+      x.id !== id
+        ? x
+        : withOps(
+            x,
+            (x.ops ?? []).map((p) => (p.id === o.id ? more(p) : p))
+          )
+    );
   }
   return out;
 }
@@ -463,7 +544,7 @@ function later<T extends { w?: number }>(b: T | undefined, l: T, r: T, pr: boole
 export const fuseTrades = (b: Trade[] | undefined, l: Trade[], r: Trade[], pr: boolean): Trade[] =>
   mergeList(b, l, r, (x) => x.id, pr, {
     fuse: (x, y, z) => {
-      if (x || !y.o || !z.o) return later(x, y, z, pr, ['qty', 'twd', 'px', 'was']);
+      if (x || !y.o || !z.o) return later(x, y, z, pr, ['qty', 'twd', 'px', 'was', 'acct']);
       return (y.o === z.o ? (y.acct ?? '') < (z.acct ?? '') : y.o < z.o) ? y : z;
     },
   });

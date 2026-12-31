@@ -58,7 +58,8 @@ export function normalizeAssets(list: unknown): Asset[] {
         // 調到剛好是 0 的（n 有寫本來是多少）、只改了金額的（c）、一股都沒有的時候拆股的（k）也要留著，不然之後還原不回來
         .filter(
           (o) =>
-            o?.id && (num(o.d) || num(o.c) || o.off || [o.to, o.n, o.t, o.k].some((v) => optional(v) !== undefined))
+            o?.id &&
+            (num(o.d) || num(o.c) || o.off || [o.to, o.n, o.t, o.k, o.mv].some((v) => optional(v) !== undefined))
         )
         .map((o) => ({
           id: String(o.id),
@@ -68,6 +69,8 @@ export function normalizeAssets(list: unknown): Asset[] {
           ...(num(o.c) ? { c: num(o.c) } : {}),
           ...(optional(o.t) !== undefined ? { t: num(o.t), tc: num(o.tc) } : {}),
           ...(o.all ? { all: true } : {}),
+          ...(num(o.mv) ? { mv: num(o.mv) } : {}),
+          ...(optional(o.h) !== undefined ? { h: num(o.h) } : {}),
           ...(o.off ? { off: true } : {}),
           ...(num(o.v) > 0 ? { v: num(o.v) } : {}),
           ...(num(o.w) > 0 ? { w: num(o.w) } : {}),

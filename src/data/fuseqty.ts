@@ -1,6 +1,7 @@
 import type { Asset, Op } from './types';
 import {
   aimOf,
+  alike,
   averageOf,
   changed,
   costOf,
@@ -11,8 +12,10 @@ import {
   hostOf,
   isAt,
   isCut,
+  isSet,
   KEEP,
   orphans,
+  splitSince,
   timesOf,
   twdOf,
 } from './ops';
@@ -82,35 +85,36 @@ function replay(start: number, ops: Op[]): { q: number; ops: Op[] } {
   }
   return { q, ops: out };
 }
-/** 最後一次整個重填的是哪一筆 */
-const lastSet = (ops: Op[]) => ops.reduce((k, o, i) => (o.to !== undefined && !o.fix ? i : k), -1);
+/** 整個重填的。counted＝核對之後更正的股數也算 */
+const setBy = (counted: boolean) => (o: Op) => isSet(o) && (counted || !o.fix);
 /** 從頭算一遍。重填、移除之後別台又扣了錢，扣到變負的：那次重填的時候其實還留著要扣的這些（s），最多就是重填拿掉的那麼多。
     多出來的差額會從它互換的另一邊調回來。先後次序不能動，不然每個帳戶排的不一樣，錢會在帳戶之間兜圈子 */
-function runAll(a: Asset, start: number, list: Op[]): { q: number; ops: Op[] } {
+function runAll(a: Asset, start: number, list: Op[], counted = false): { q: number; ops: Op[] } {
+  const mark = setBy(counted);
   let plain = list.map(({ s: _, ...o }): Op => o);
   // 後面又重填過的話，中間變負的會被蓋過去：每一次重填之前都要看，不是只看最後
-  const stops = plain.flatMap((o, k) => (k && o.to !== undefined && !o.fix ? [k] : []));
+  const stops = plain.flatMap((o, k) => (k && mark(o) ? [k] : []));
   for (const end of [...stops, plain.length]) {
-    const left = keptBack(a, start, plain.slice(0, end));
+    const left = keptBack(a, start, plain.slice(0, end), mark);
     if (left.size) plain = plain.map((o, k) => (left.has(k) ? { ...o, s: (o.s ?? 0) + (left.get(k) as number) } : o));
   }
   return replay(start, plain);
 }
 /** 算到這裡是負的：之前每一次重填各要多留多少 */
-function keptBack(a: Asset, start: number, plain: Op[]): Map<number, number> {
+function keptBack(a: Asset, start: number, plain: Op[], mark: (o: Op) => boolean): Map<number, number> {
   const left = new Map<number, number>();
-  const i = lastSet(plain);
+  const i = plain.reduce((k, o, j) => (mark(o) ? j : k), -1);
   if (i < 0) return left;
   const x = replay(start, plain);
   if (x.q >= -tiny(a)) return left;
   // 兩台各移除一次的，後面那次什麼都沒拿掉：要看前面幾次一共拿掉多少
-  const room = -sum(x.ops.slice(0, i + 1), (o) => (o.to !== undefined && !o.fix ? Math.min(0, o.d) : 0));
+  const room = -sum(x.ops.slice(0, i + 1), (o) => (mark(o) ? Math.min(0, o.d) : 0));
   if (!(room > 0)) return left;
   const had = x.ops.reduce<number[]>((l, o) => [...l, l[l.length - 1] + o.d], [start]);
   let need = Math.min(room, -x.q / plain.slice(i + 1).reduce((k, o) => k * timesOf(o), 1));
   // 之前、之後拆過股的，差的股數換算回去
   for (let j = i; j >= 0 && need > tiny(a); j--) {
-    if (plain[j].to === undefined || plain[j].fix) need /= timesOf(plain[j]);
+    if (!mark(plain[j])) need /= timesOf(plain[j]);
     else {
       left.set(j, need);
       // 那次之前手上就沒有那麼多，是更早那次重填拿掉的：那次也要留
@@ -269,7 +273,9 @@ function rerun(
   // 補到 0 的每次重算：之後錢又進來了，就不用再補
   const plain = list.filter((o) => !o.id.startsWith(ZERO));
   // 起點就是負的，是紀錄不完整：不要去動已經賣掉的
-  const { q, ops } = isAuto(a) && start > -1e-6 ? noShort(a, start, plain, seen) : runAll(a, start, plain);
+  let { q, ops } = isAuto(a) && start > -1e-6 ? noShort(a, start, plain, seen) : runAll(a, start, plain);
+  // 核對過股數之後，別台才刪掉更早的一筆買進：核對的時候就已經沒有那幾股了，更正的要少扣一點
+  if (q < 0) ({ q, ops } = runAll(a, start, ops, true));
   if (q >= 0) return { q, ops, short: false };
   const last = ops[ops.length - 1];
   const how = priced(a, unitPx(a), last?.fx ?? 1);
@@ -306,7 +312,6 @@ export function fuseQty(b: Asset, l: Asset, r: Asset, preferRemote: boolean, fx 
   const lost = [...gone].filter((id) => !aimOf(id));
   const moot = (id: string) => !!aimOf(id) && lost.some((h) => isAt(aimOf(id), h));
   const all = [...new Set([...B.keys(), ...A.keys(), ...Z.keys()])].filter((id) => !gone.has(id) && !moot(id));
-  const alike = (x: Op | undefined, y: Op | undefined) => JSON.stringify(x) === JSON.stringify(y);
   const merged = all.map((id) => {
     const [o, x, y] = [B.get(id), A.get(id), Z.get(id)];
     // 兩台各做了同一件事：以先做的為準，每台算出來才會一樣。都刪掉同一筆的看後做的：其中一台可能先改過才刪
@@ -359,9 +364,12 @@ function fuseCost(
   const [main, had] = mine ? [x, L.ops] : [y, R.ops];
   const more = (of: (o: Op) => number) => sum(all, of) - sum(had, of);
   const fixed = (o: Op) => (o.fix && timesOf(o) === 1 ? o.d : 0);
+  // 換月的那台還不知道拆股了：月底的股數和價格是拆股前的
+  const k = splitSince(had, all);
   return {
     ...main,
-    qty: main.qty + more(fixed),
+    px: main.px / k,
+    qty: main.qty * k + more(fixed),
     cost: main.cost + more(costOf) + more(fixCostOf),
     twd: main.twd + more(twdOf) + more(fixOf),
   };

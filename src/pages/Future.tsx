@@ -3,7 +3,7 @@ import { ChevronRight, Plus } from 'lucide-react';
 import { useApp, useLanding } from '../ctx';
 import { addMonths, axisWan, monthName, pct, twd, wan, wanParts } from '../data/format';
 import type { PlanEvent } from '../data/types';
-import { Amt, Deck, Later, Line, Seg, Unit, Zh, chanceText, useMobile } from '../ui/kit';
+import { Amt, Deck, Later, Line, Seg, Unit, Zh, chanceText, useMobile, useNarrow } from '../ui/kit';
 import { FanChart } from '../ui/charts';
 import { Blank } from '../ui/mark';
 import { useMask } from '../ui/prefs';
@@ -38,6 +38,7 @@ function Wall({ draft, s }: { draft: ReturnType<typeof useDraft>; s: Sim }) {
   const { m, open } = useApp();
   const mask = useMask();
   const mobile = useMobile();
+  const narrow = useNarrow();
   const yy = useYear();
   const { view, months, goal, near, reach, short } = s;
   const end = view.p50.length - 1;
@@ -142,12 +143,13 @@ function Wall({ draft, s }: { draft: ReturnType<typeof useDraft>; s: Sim }) {
       {mobile && <div className="segwrap mb">{years}</div>}
       <FanChart
         {...view}
-        height={mobile ? 220 : short ? 254 : 312}
+        height={mobile ? 220 : (narrow ? 296 : 312) - (short ? 58 : 0)}
         goal={goal > 0 ? () => goal : null}
         events={s.events.filter((e) => e.month <= months)}
         ticks={ticks}
         aside={mobile ? undefined : years}
-        axis={(v) => mask(axisWan(v))}
+        axis={axisWan}
+        veil={!!mask('')}
         tip={mask(wan(at(view.p50)))}
         summary={`${span} 年試算：現在 ${mask(wan(m.total))}，${span} 年後一半機會超過 ${mask(wan(at(view.p50)))}。左右鍵看每個月`}
         readout={(i) => (

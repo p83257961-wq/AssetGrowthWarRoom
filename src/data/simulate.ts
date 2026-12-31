@@ -151,6 +151,48 @@ export function smooth(line: number[], jumps: number[]): number[] {
   });
 }
 
+/** 畫圖用的一條平順的線：兩次大筆收支之間，用 ln(金額) ＝ 頭尾連線 ＋ a(√s−s) ＋ b(s²−s) ＋ c(s³−s) 去貼。
+    一千條路徑抽出來的邊線有毛邊，抹平之後還是會一折一折；頭尾的數值不動。中間有錢不夠付（變成 0）的那一段，用 smooth */
+export function fitted(line: number[], jumps: number[]): number[] {
+  const out = smooth(line, jumps);
+  const cuts = [0, ...[...new Set(jumps)].filter((j) => j > 0 && j < line.length).sort((a, b) => a - b), line.length];
+  cuts.slice(1).forEach((end, k) => {
+    const from = cuts[k];
+    const n = end - 1 - from;
+    const part = line.slice(from, end);
+    if (n < 12 || part.some((v) => !(v > 0))) return;
+    const [a, b] = [Math.log(part[0]), Math.log(part[n])];
+    const rows = part.map((v, i) => {
+      const s = i / n;
+      return { x: [Math.sqrt(s) - s, s * s - s, s * s * s - s], y: Math.log(v) - a - (b - a) * s };
+    });
+    const c = solve(
+      [0, 1, 2].map((i) => [0, 1, 2].map((j) => rows.reduce((t, r) => t + r.x[i] * r.x[j], 0))),
+      [0, 1, 2].map((i) => rows.reduce((t, r) => t + r.x[i] * r.y, 0))
+    );
+    rows.forEach((r, i) => {
+      out[from + i] = Math.exp(a + ((b - a) * i) / n + r.x.reduce((t, x, j) => t + x * c[j], 0));
+    });
+  });
+  return out;
+}
+/** 解三元一次方程式（高斯消去） */
+function solve(m: number[][], v: number[]): number[] {
+  const a = m.map((r, i) => [...r, v[i]]);
+  for (let i = 0; i < 3; i++) {
+    const p = [i, i + 1, i + 2]
+      .filter((r) => r < 3)
+      .reduce((x, r) => (Math.abs(a[r][i]) > Math.abs(a[x][i]) ? r : x), i);
+    [a[i], a[p]] = [a[p], a[i]];
+    for (let r = 0; r < 3; r++)
+      if (r !== i && a[i][i]) {
+        const k = a[r][i] / a[i][i];
+        for (let c = i; c < 4; c++) a[r][c] -= k * a[i][c];
+      }
+  }
+  return a.map((r, i) => (r[i] ? r[3] / r[i] : 0));
+}
+
 /** 那個月有多少比例的路徑在門檻以上。和圖上的線同一個算法：一半的機會，就是中間那條線碰到門檻的時候 */
 const above = (sim: SimResult, t: number, m: number) => {
   const o = m * sim.n;

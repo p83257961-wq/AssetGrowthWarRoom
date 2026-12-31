@@ -79,14 +79,22 @@ export function dropDead(d: Books): Books {
 }
 /** 兩台各賣了一次同一批，多賣的那幾股持倉那邊沒有算（見 qty 的 noShort）：買賣紀錄也照實際的寫。
     移除、重填成多少的那次，錢進出帳戶的也一樣：別台更早就動過，實際的差額和當初以為的（n）不同。
-    外面進出的不動，存提款照原本的金額記，重複的由 evenOut 另外扣 */
+    外面進出的不動，存提款照原本的金額記，重複的由 evenOut 另外扣。換過帳戶的，帳戶也照持倉那邊的 */
 export function matchTrades(d: Books): Books {
   const all = new Map(withGone(d.a).map((x) => [x.id, x.ops ?? []]));
+  const seats = new Map<string, { id: string; w: number }>();
+  for (const [id, ops] of all)
+    for (const o of ops)
+      if (o.mv !== undefined && !o.off && (o.w ?? 0) >= (seats.get(aimOf(o.id))?.w ?? 0))
+        seats.set(aimOf(o.id), { id, w: o.w ?? 0 });
   const ids = new Map([...all].map(([id, ops]) => [id, new Set(ops.map((o) => o.id))]));
   const redone = (o: Op) => o.to !== undefined && !o.fix && o.n !== undefined;
   const less = new Map([...all].map(([id, ops]) => [id, ops.filter(redone)]));
   let moved = false;
-  const trades = d.g.trades.map((t) => {
+  const trades = d.g.trades.map((row) => {
+    const seat = row.acct && seats.get(row.id)?.id;
+    const t = seat && seat !== row.acct ? { ...row, acct: seat } : row;
+    if (t !== row) moved = true;
     const cut =
       !!ids.get(t.asset)?.has(cutId(t.id)) || (!!t.acct && !!less.get(t.asset)?.some((o) => isAt(t.id, o.id)));
     if (!cut && !t.cut) return t;
