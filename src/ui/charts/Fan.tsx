@@ -81,6 +81,8 @@ export function FanChart(
     const s = n > 121 ? 12 : n > 36 ? 6 : 3;
     const keep = new Set([0, n - 1]);
     for (let i = s; i < n - 1; i += s) keep.add(i);
+    // 一開始那兩年展開得最快，只取一點的話，邊線會折一下
+    for (const i of [1, 2, 4, 7, 10, 14, 18, 30]) if (i < s * 3 && i < n - 1) keep.add(i);
     for (const e of p.events) for (const i of [e.month - 1, e.month]) if (i > 0 && i < n) keep.add(i);
     return [...keep].sort((a, b) => a - b);
   }, [n, p.events]);

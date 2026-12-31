@@ -54,7 +54,8 @@ function rangeOf(all: number[], kind: Kind, zero: boolean): [number, number] {
   }
   const span = hi - lo || Math.abs(hi) || 1;
   if (!fromZero) lo = Math.max(lo >= 0 ? 0 : -Infinity, lo - span * 0.18);
-  else if (lo < 0) lo -= span * 0.04;
+  // 回檔圖的最低點下面要寫字，留一行的高度
+  else if (lo < 0) lo -= span * (kind === 'drop' ? 0.24 : 0.04);
   if (hi > 0) hi += span * 0.08;
   return [lo, hi];
 }
@@ -165,6 +166,8 @@ export function TrendChart(p: {
   spoken?: (i: number) => string;
   onPick?: (i: number) => void;
   zero?: boolean;
+  /** 最低的那一點下面寫多少 */
+  low?: (v: number) => string;
   aside?: ReactNode;
 }) {
   const [ref, w] = useWidth<HTMLDivElement>();
@@ -218,6 +221,9 @@ export function TrendChart(p: {
     (p.extra ?? []).map((x) => ({ name: x.name, at: solid(at(x.points)).slice(-1)[0] })),
     now ? now[1] : undefined
   );
+  /** 最低的那一點。就在最右邊的話不用寫，上面的讀數就是它 */
+  const deep = p.low ? points.reduce((b, q, i) => ((q.v ?? 0) < (points[b]?.v ?? 0) ? i : b), 0) : 0;
+  const pit = p.low && deep > 0 && deep < n - 1 && h.i === null ? all[deep] : null;
   /** 本金和賺賠：面積夠高的那一段直接寫字 */
   const tag = below.length > 1 && drawn.length === below.length ? areaTags(drawn, below, floor) : [];
   return (
@@ -317,6 +323,14 @@ export function TrendChart(p: {
                 />
               );
             })}
+            {pit && (
+              <g className="spot">
+                <circle cx={pit[0]} cy={pit[1]} r="4" fill="var(--surface)" stroke={color} strokeWidth="2" />
+                <text className="low-t" x={pit[0]} y={pit[1] + 20} textAnchor="middle">
+                  最深 {p.low!(points[deep].v as number)}
+                </text>
+              </g>
+            )}
             {now && <Spot p={now} color={color} now={band < 16 ? 8 : w < 800 ? 10 : 12} small={band < 16} />}
             {all[cur] && (cur !== n - 1 || !now) && <Spot p={all[cur] as P} color={color} />}
           </svg>

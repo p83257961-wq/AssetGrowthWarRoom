@@ -3,15 +3,17 @@ import { monthDiff } from '../../data/format';
 import { Caption, rem, textWidth, useHover, useSpoken, useWidth } from './base';
 
 const B = 30;
-/** 名稱寫在每一段的中間。太薄的不寫：會對到隔壁的顏色，而且上面的圖例已經有了 */
-function labelsAt(cells: { y0: number; y1: number }[], floor: number): (number | null)[] {
-  let last = -Infinity;
-  return cells.map(({ y0, y1 }) => {
-    const y = (y0 + y1) / 2;
-    if (y1 - y0 < 10 || y - last < 14 || y > floor) return null;
-    last = y;
-    return y;
-  });
+/** 名稱寫在每一段的中間，太擠的往上推開。前面有一小塊顏色，推開了也對得起來。沒有的那一類不寫 */
+function labelsAt(cells: { y0: number; y1: number; some: boolean }[], floor: number): (number | null)[] {
+  let next = floor + 14;
+  const out = cells.map((): number | null => null);
+  for (let k = cells.length - 1; k >= 0; k--) {
+    const { y0, y1, some } = cells[k];
+    if (!some) continue;
+    next = Math.min((y0 + y1) / 2, next - 14);
+    out[k] = next;
+  }
+  return out;
 }
 /** 每月配置比例變化：每個月一根柱子，同一類別之間用帶子接起來 */
 export function MixChart(p: {
@@ -30,7 +32,7 @@ export function MixChart(p: {
   const H = p.height ?? 230;
   const n = p.cols.length;
   const names = p.cols[n - 1]?.parts.map((q) => p.name(q.category)) ?? [];
-  const side = Math.ceil(Math.max(0, ...names.map((t) => textWidth(t, 12)))) + 10;
+  const side = Math.ceil(Math.max(0, ...names.map((t) => textWidth(t, 12)))) + 24;
   const w = Math.max(0, full - side);
   // 照實際間隔排：中間漏了幾個月，就空幾個月
   const slots = useMemo(() => p.cols.map((c) => monthDiff(p.cols[0].key, c.key)), [p.cols]);
@@ -56,12 +58,25 @@ export function MixChart(p: {
         return c.parts.map((q) => {
           const y0 = (acc / sum) * tall;
           acc += q.pct;
-          return { y0, y1: Math.max(y0, (acc / sum) * tall - 2) };
+          return { y0, y1: Math.max(y0 + (q.pct > 0 ? 1 : 0), (acc / sum) * tall - 2), some: q.pct > 0 };
         });
       }),
     [p.cols, tall]
   );
-  const named = (i: number) => i === n - 1 || (slots[i] % every === 0 && (last - slots[i]) * step > 44);
+  /** 哪幾個月寫得下：第一個有寫年份，比較寬，後面那個太近就不寫 */
+  const named = useMemo(() => {
+    const on = new Set([n - 1]);
+    const wide = p.cols.map((c, i) => textWidth(p.tick(c.key, i === 0), 12));
+    let right = -Infinity;
+    for (let i = 0; i < n - 1; i++) {
+      const left = i ? x(i) + bw / 2 - wide[i] / 2 : 0;
+      if (slots[i] % every || left < right + 8 || left + wide[i] > w - wide[n - 1] - 8) continue;
+      on.add(i);
+      right = left + wide[i];
+    }
+    return on;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.cols, w, bw, step, every]);
   return (
     <figure>
       <Caption cap={cap} pick={h.pick}>
@@ -76,12 +91,22 @@ export function MixChart(p: {
       >
         {w > 0 && (
           <svg viewBox={`0 0 ${full} ${H}`} aria-hidden="true">
-            {labelsAt(cells[n - 1], H - 6).map(
+            {labelsAt(cells[n - 1], tall).map(
               (y, k) =>
                 y !== null && (
-                  <text key={names[k]} className="tail" x={w + 10} y={y + 4}>
-                    {names[k]}
-                  </text>
+                  <g key={names[k]}>
+                    <rect
+                      x={w + 10}
+                      y={y - 4}
+                      width="8"
+                      height="8"
+                      rx="2"
+                      fill={p.color(p.cols[n - 1].parts[k].category)}
+                    />
+                    <text className="tail" x={w + 23} y={y + 4}>
+                      {names[k]}
+                    </text>
+                  </g>
                 )
             )}
             {p.cols.slice(1).map((c, i) =>
@@ -115,7 +140,7 @@ export function MixChart(p: {
                     />
                   );
                 })}
-                {named(i) && (
+                {named.has(i) && (
                   <text
                     x={i === 0 ? 0 : i === n - 1 ? w : x(i) + bw / 2}
                     y={H - 5}
