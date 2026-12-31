@@ -135,7 +135,7 @@ const pull = {
 /** 這張視窗是第幾層開的，見 App 的 useSheets */
 export const Depth = createContext(0);
 const drafts = new Map<number, Set<() => boolean>>();
-/** 那一層有沒有打了還沒存的東西 */
+/** 那一層有沒有打了還沒存的東西，或正等著上面那張補好資料 */
 export const halfDone = (depth: number) => [...(drafts.get(depth) ?? [])].some((f) => f());
 const quitting = { on: false };
 /** 現在正在關的這一張，是按了關閉、取消、上一頁，不是存好了 */
@@ -154,6 +154,8 @@ export function Sheet(p: {
   pinned?: ReactNode;
   /** 有打了還沒存的東西：關掉之前先問 */
   dirty?: boolean;
+  /** 從這裡又打開一張去補資料：那張存好之後要回到這裡，不要一起關 */
+  keep?: boolean;
   /** 要使用者馬上回答的 */
   alert?: boolean;
   /** 停手之後唸給螢幕閱讀器聽的一句話。內容一直在變的（正在打的金額）不能每個字都唸 */
@@ -171,10 +173,10 @@ export function Sheet(p: {
   };
   const quit = useRef(leave);
   quit.current = leave;
-  const draft = useRef(p.dirty);
-  draft.current = p.dirty;
+  const draft = useRef(false);
+  draft.current = !!p.dirty || !!p.keep;
   useEffect(() => {
-    const has = () => !!draft.current;
+    const has = () => draft.current;
     const mine = drafts.get(depth) ?? new Set();
     drafts.set(depth, mine.add(has));
     return () => void mine.delete(has);
@@ -285,6 +287,7 @@ export function Sheet(p: {
         >
           {p.children}
         </div>
+        <i className="sheet-e" aria-hidden="true" />
         <div className="sheet-p" tabIndex={-1}>
           {p.pinned}
         </div>
