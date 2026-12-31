@@ -434,6 +434,8 @@ export interface Over {
   w: number;
 }
 export function overOf(a: Asset): Over[] {
+  // 手動填市值的投資，重填只是漲跌，沒有人交代過錢
+  if (!isAuto(a) && !isMoney(a)) return [];
   return (a.ops ?? [])
     .filter((o) => o.n !== undefined && o.to !== undefined && !o.fix && !isVague(o.id))
     .map((o) => {

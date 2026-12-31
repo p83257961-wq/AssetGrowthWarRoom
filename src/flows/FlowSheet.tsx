@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { useApp } from '../ctx';
 import { toTwd } from '../data/alloc';
-import { isCashLike } from '../data/close';
+import { acctName, isCashLike } from '../data/close';
 import { countedIn, editFlow, flowAcct, flowEditable, removeFlow, shortBy } from '../data/edit';
 import { TOO_SOON } from '../data/entry';
 import { isDay, monthName, native, parseAmount, secret, today, wan, ymdOf } from '../data/format';
@@ -206,7 +206,7 @@ export default function FlowSheet({
                 >
                   {banks.map((x) => (
                     <option key={x.id} value={x.id}>
-                      {x.name}（{mask(native(x.value, x.currency))}）
+                      {acctName(x)}（{mask(native(x.value, x.currency))}）
                     </option>
                   ))}
                 </select>

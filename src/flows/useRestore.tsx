@@ -26,7 +26,7 @@ const WAIT = '還沒讀到雲端的資料，現在換掉會蓋掉別台裝置的
 
 /** 還原備份、匯入 CSV、回到舊版本：蓋掉之前一定先留一份，留不成就先問。ready＝已經讀到雲端最新的內容 */
 export function useRestore(ready: boolean, onDone: () => void) {
-  const { g, a, m, restore } = useApp();
+  const { g, a, m, restore, recheck, refreshFx } = useApp();
   const mask = useMask();
   const [trouble, setTrouble] = useState<string[] | null>(null);
 
@@ -44,6 +44,9 @@ export function useRestore(ready: boolean, onDone: () => void) {
     )
       return;
     toast(text, restore(v));
+    // 檔案裡的價格和匯率是那時候的：馬上抓新的，不要等到下一次檢查
+    void refreshFx();
+    recheck();
     onDone();
   };
   /** 說清楚檔案裡是什麼、會蓋掉什麼，才問要不要還原 */

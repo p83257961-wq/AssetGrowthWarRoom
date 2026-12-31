@@ -3,6 +3,7 @@ import { Trash2 } from 'lucide-react';
 import { useApp } from '../ctx';
 import { toTwd } from '../data/alloc';
 import { closedDay } from '../data/calc';
+import { acctName } from '../data/close';
 import {
   acctOf,
   badTrade,
@@ -17,6 +18,7 @@ import { closedNote, TOO_SOON } from '../data/entry';
 import { gap, isDay, monthName, native, parseAmount, secret, today, wan, ymdOf } from '../data/format';
 import { hostOf } from '../data/ops';
 import { parseShares, priceText, sharesText } from '../data/quotes';
+import { paidFrom } from '../data/trades';
 import { unitOf } from '../data/ticker';
 import { CASH, type Trade } from '../data/types';
 import { AmountField, Field, Problem, Sheet, Zh, confirm, toast } from '../ui/kit';
@@ -32,7 +34,9 @@ const why = (t: Trade, kind: ReturnType<typeof lockedTrade>, y: number) =>
         ? '這一檔已經不在帳裡，不能改'
         : kind === 'turned'
           ? '這一檔後來重新設定過自動更新，之前的買賣不能再改。股數不對的話，到「核對股數和成本」更正'
-          : '帳裡沒有現金帳戶可以退，先新增一個';
+          : kind === 'lost'
+            ? '記這筆的時候同時改了好幾個帳戶，不知道錢該退到哪裡，所以不能改。要更正的話，到「記一筆」直接填現在的餘額，股數到「核對股數和成本」改'
+            : '帳裡沒有現金帳戶可以退，先新增一個';
 export const kindOf = (t: Trade) => (!t.qty ? '股息' : t.qty > 0 ? '買' : '賣');
 
 /** 改一筆買賣：股數、實際花了（拿回）多少、哪一天、用哪個帳戶。改完，股數和帳戶的餘額一起跟著動 */
@@ -117,6 +121,12 @@ export default function TradeSheet({
     onBack();
   };
   const acct = a.assets.find((z) => z.id === t.acct);
+  /** 錢從哪來、去哪了 */
+  const from = acct
+    ? `，${t.twd > 0 ? `從「${acct.name}」扣` : `放進「${acct.name}」`}`
+    : paidFrom(g, t) === 'flow'
+      ? `，${t.twd > 0 ? '用外面存進來的錢' : '錢拿出去用了'}`
+      : '';
   // 少拿回的錢，那個帳戶現在不夠扣：說清楚差的從哪裡來
   const less = (t.twd > 0 ? 1 : -1) * Math.round(to.twd) - t.twd - (home ? toTwd(home, rate) : 0);
   const spill =
@@ -126,7 +136,7 @@ export default function TradeSheet({
   return (
     <Sheet
       title={`${kind} ${t.name}`}
-      desc={`${ymdOf(t.date, y)}${t.auto ? '，定期定額' : ''}${acct ? `，${t.twd > 0 ? `從「${acct.name}」扣` : `放進「${acct.name}」`}` : ''}`}
+      desc={`${ymdOf(t.date, y)}${t.auto ? '，定期定額' : ''}${from}`}
       onClose={onBack}
       dirty={!lock && !same}
       pinned={
@@ -251,7 +261,7 @@ export default function TradeSheet({
                 <select id={id} className="in" value={bank} onChange={(e) => setBank(e.target.value)}>
                   {banks.map((z) => (
                     <option key={z.id} value={z.id}>
-                      {z.name}（{mask(native(z.value, z.currency))}）
+                      {acctName(z)}（{mask(native(z.value, z.currency))}）
                     </option>
                   ))}
                 </select>

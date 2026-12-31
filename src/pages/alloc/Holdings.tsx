@@ -20,6 +20,7 @@ import { addMonths, ago, digits, gap, int, pct, pctSigned, secret } from '../../
 import { ASK, needOf } from '../../data/money';
 import { isAuto } from '../../data/qty';
 import { dayText, priceText, sharesText } from '../../data/quotes';
+import { stuckText } from '../../data/todos';
 import { unitOf } from '../../data/ticker';
 import { EMERGENCY, type Asset } from '../../data/types';
 import { Amt, Cat, CellInput, Ruler, catName, cx, tell, tint, toast, useMobile } from '../../ui/kit';
@@ -85,7 +86,9 @@ function useRowText({ r, max, last }: RowProps) {
   const stale = m.stale.some((q) => q.id === x.id);
   const held = auto && !!x.livePx && x.value > 0;
   const day = held && !stale && x.livePrev ? ((x.livePx as number) / x.livePrev - 1) * 100 : null;
-  const month = held && x.liveBase?.month === last ? ((x.livePx as number) / x.liveBase.px - 1) * 100 : null;
+  // 查不到月底那天的淨值、是從月中算起的：不能寫成這個月漲跌多少
+  const month =
+    held && x.liveBase?.month === last && !x.liveBase.near ? ((x.livePx as number) / x.liveBase.px - 1) * 100 : null;
   const ever = held && x.liveAvg ? ((x.livePx as number) / x.liveAvg - 1) * 100 : null;
   const made = madeOf(r) ?? 0;
   const aim = x.noTarget ? '未定' : goalText(x.targetPercent);
@@ -520,7 +523,11 @@ export default function Holdings() {
           </button>
         ) : (
           <span className="note hide-m">
-            {a.refData.valuesAt ? `市值 ${ago(a.refData.valuesAt, m.now.getTime())}更新` : `${a.assets.length} 項`}
+            {m.stuck
+              ? stuckText(m.stuck)
+              : m.checkedAt
+                ? `市值 ${ago(m.checkedAt, m.now.getTime())}更新`
+                : `${a.assets.length} 項`}
           </span>
         )}
         <div className="end">{tools}</div>

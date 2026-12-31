@@ -35,6 +35,8 @@ export default function CountsSheet({ onClose }: { onClose: () => void }) {
       bad: bad || badCost,
       badCount: bad,
       moved: !bad && Math.abs((n as number) - (x.liveQty as number)) > 1e-9,
+      /** 自己打過的，就算和推算的一樣，也是照著券商看過了 */
+      typed: text !== undefined,
       costed: !badCost && avg !== undefined && (avg ?? 0) !== (x.liveAvg ?? 0),
     };
   });
@@ -42,20 +44,34 @@ export default function CountsSheet({ onClose }: { onClose: () => void }) {
   const moved = rows.filter((r) => r.moved);
   const costed = rows.filter((r) => r.costed);
   const guess = list.filter((x) => x.liveEst).length;
+  const touched = rows.filter((r) => r.typed || r.moved || r.costed);
+  /** 沒動過、還是推算的那幾檔。一檔都沒動就按下去，是全部都看過、都對 */
+  const left = touched.length ? rows.filter((r) => r.x.liveEst && !r.typed && !r.moved).length : 0;
   const save = () => {
     setTick((n) => n + 1);
     if (bad.length) return;
+    const same = touched.filter((r) => r.typed && !r.moved).length;
     toast(
       [
-        moved.length ? `${moved.length} 檔的股數已更正` : `${rows.length} 檔的股數都確認過了`,
+        moved.length
+          ? `${moved.length} 檔的股數已更正`
+          : same
+            ? `${same} 檔的股數確認過了`
+            : !touched.length && `${rows.length} 檔的股數都確認過了`,
         costed.length && `${costed.length} 檔的成本記好了`,
+        left > 0 && `另外 ${left} 檔還是推算的`,
       ]
         .filter(Boolean)
         .join('，'),
       edit((d) =>
         setCounts(
           d,
-          rows.map((r) => ({ id: r.x.id, qty: r.n, ...(r.costed ? { avg: r.avg } : {}) }))
+          (touched.length ? touched : rows).map((r) => ({
+            id: r.x.id,
+            qty: r.n,
+            ...(r.costed ? { avg: r.avg } : {}),
+            ...(touched.length && !r.typed && !r.moved ? { loose: true } : {}),
+          }))
         )
       )
     );
@@ -137,7 +153,7 @@ export default function CountsSheet({ onClose }: { onClose: () => void }) {
       desc="照券商、基金平台上的數字改，沒差的不用動。這是更正，不算買賣。"
       size="lg"
       onClose={onClose}
-      dirty={moved.length + costed.length + bad.length > 0}
+      dirty={touched.length + bad.length > 0}
       pinned={
         tick > 0 && bad.length ? (
           <Problem
@@ -148,12 +164,16 @@ export default function CountsSheet({ onClose }: { onClose: () => void }) {
       }
       footer={
         <>
-          {finePointer() && <span className="grow note">Enter 下一格，Ctrl+Enter 儲存</span>}
+          {left > 0 ? (
+            <span className="grow note">
+              <Zh>{`另外 ${left} 檔沒動，還是推算的`}</Zh>
+            </span>
+          ) : (
+            finePointer() && <span className="grow note">Enter 下一格，Ctrl+Enter 儲存</span>
+          )}
           <div className="end">
             <button className="btn primary" onClick={save}>
-              {moved.length || costed.length
-                ? `儲存 ${rows.filter((r) => r.moved || r.costed).length} 檔`
-                : '都對，記下來'}
+              {touched.length ? `儲存 ${touched.length} 檔` : '都對，記下來'}
             </button>
           </div>
         </>

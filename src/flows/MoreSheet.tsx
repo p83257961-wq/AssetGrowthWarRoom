@@ -161,7 +161,7 @@ function Automation() {
           title="股價和基金淨值"
           note={
             m.autos.length
-              ? `每天自動更新。收盤價：${m.closed}。來源：${SOURCES}`
+              ? `每天自動更新。價格日期：${m.closed}。來源：${SOURCES}`
               : '還沒開啟。打開之後填股數就好，市值每天自動算'
           }
           onClick={() => (m.autos.length ? void refresh() : open({ k: 'auto' }))}
@@ -216,9 +216,9 @@ function Automation() {
           title="月結"
           note={
             m.waiting.length
-              ? `${m.waiting.map((x) => monthName(x, y)).join('、')}等月底價格到齊，就會自動結好`
+              ? `${m.waiting.map((x) => monthName(x, y)).join('、')}先用暫估的，月底的價格到齊會自動更新`
               : m.autos.length
-                ? '每個月月底的價格到齊，就自動結好'
+                ? '每個月月底的價格到齊，就自動月結'
                 : '開啟自動更新市值之後，月結也會自動做'
           }
         />

@@ -20,6 +20,13 @@ export const aimOf = (id: string) => editOf(id) || (id.startsWith('x-') ? id.sli
 const CUT = 'e-zero-';
 export const cutId = (id: string) => CUT + id;
 export const isCut = (id: string) => id.startsWith(CUT);
+/** 手動填的市值改了一次：和同一次記的存提款、買賣分開編號 */
+const VALUE = 'val-';
+export const valueId = (id: string, asset: string) => `${VALUE}${id}-${asset}`;
+export const isValue = (id: string) => id.startsWith(VALUE);
+/** 更正股數另外記的那一筆。more＝同一次還有一部分算在上個月的，這是剩下的 */
+export const fixId = (id: string, more = false) => `${id}~f${more ? 'x' : ''}`;
+export const isFixId = (id: string) => /~f/.test(id);
 /** aim 指的是不是 id 這一次。同一次可能買了好幾檔，買賣紀錄的編號是「那一次-哪一檔」 */
 export const isAt = (aim: string, id: string) => aim === id || aim.startsWith(`${id}-`);
 /** aim 指的是哪一次。編號一模一樣的優先：同一次可能一邊存錢、一邊買了好幾檔。
@@ -140,10 +147,11 @@ interface Step {
   /** 賣光時的平均成本 */
   avg?: number;
 }
-/** 晚幾天才補記的，排回成交的那天。拆股前後的股數單位不一樣，不能跨過去 */
+/** 晚幾天才補記的，排回成交的那天。拆股前後的股數單位不一樣，不能跨過去；更正也是：
+    改對的是一開始就有的股數，之後才補記的買進（就算日期比較早）要算在改對之後的股數上 */
 function byDay(l: Step[]): Step[] {
   let n = 0;
-  const part = new Map(l.map((s) => [s, s.k === 1 ? n : (n += 2) - 1] as const));
+  const part = new Map(l.map((s) => [s, s.k === 1 && !s.fix ? n : (n += 2) - 1] as const));
   return [...l].sort((p, q) => part.get(p)! - part.get(q)! || (p.day < q.day ? -1 : p.day > q.day ? 1 : 0));
 }
 /** 改過的、刪掉的，併回原本那一筆 */

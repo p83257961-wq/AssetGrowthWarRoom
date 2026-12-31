@@ -30,7 +30,7 @@ function useInView(what: string, first: boolean) {
 const useYear = () => {
   const { m } = useApp();
   return (i: number | null) =>
-    i === null ? '30 年以後' : i === 0 ? '現在' : `${addMonths(m.cur, i).slice(0, 4)}\u00a0年`;
+    i === null ? '30\u00a0年以後' : i === 0 ? '現在' : `${addMonths(m.cur, i).slice(0, 4)}\u00a0年`;
 };
 
 function Wall({ draft, s }: { draft: ReturnType<typeof useDraft>; s: Sim }) {
@@ -71,11 +71,10 @@ function Wall({ draft, s }: { draft: ReturnType<typeof useDraft>; s: Sim }) {
     if (reach.mid === 0) return `總資產已經超過 ${goalText}，可以換下一個目標了`;
     if (reach.soon === null) return `30 年後，總資產在 ${goalText}以上的機會還不到一成`;
     const year = (i: number) => `${addMonths(m.cur, i).slice(0, 4)}\u00a0年`;
-    const mid = reach.mid === null ? `30 年後，在 ${goalText}以上的機會還不到一半。` : '';
     const once = reach.once
       ? `${year(reach.once.at)}會先到 ${mask(axisWan(reach.once.goal))}一次，付了大筆支出又掉下來。`
       : '';
-    return `${once}${mid}${year(reach.soon)}起，有一成機會在 ${goalText}以上；要有九成把握，得等${reach.late === null ? ' 30\u00a0年以後' : `到 ${year(reach.late)}`}`;
+    return `${once}${year(reach.soon)}起，有一成機會在 ${goalText}以上；九成把握${reach.late === null ? '要等\u00a030\u00a0年以後' : `要等到 ${year(reach.late)}`}`;
   };
   return (
     <Deck
@@ -89,14 +88,6 @@ function Wall({ draft, s }: { draft: ReturnType<typeof useDraft>; s: Sim }) {
             以年化報酬 {pct(d.r, d.r % 1 ? 1 : 0)} 估，
             <span className="nb">{d.real ? '換算成今天的購買力' : '還沒扣掉通膨'}</span>
           </span>
-          {draft.changed && (
-            <span className="nb">
-              假設改過，已經存好{' '}
-              <button className="link soft" onClick={draft.reset}>
-                改回去
-              </button>
-            </span>
-          )}
         </>
       }
       lines={
@@ -195,7 +186,10 @@ function Echo({ s, draft }: { s: Sim; draft: ReturnType<typeof useDraft> }) {
   return (
     <div className="echo">
       <span aria-hidden="true">
-        {months / 12} 年後一半機會超過 <b>{mask(wan(Math.max(0, view.p50[view.p50.length - 1])))}</b>
+        {months / 12} 年後一半機會超過{' '}
+        <b>
+          <Unit>{mask(wan(Math.max(0, view.p50[view.p50.length - 1])))}</Unit>
+        </b>
       </span>
       {short ? (
         <span className="bad" aria-hidden="true">
@@ -204,7 +198,7 @@ function Echo({ s, draft }: { s: Sim; draft: ReturnType<typeof useDraft> }) {
       ) : (
         reach && (
           <span aria-hidden="true">
-            到 {mask(axisWan(goal))}：<b>{reach.mid === 0 ? '已經有了' : yy(reach.mid)}</b>
+            到 {mask(axisWan(goal))}：<b>{reach.mid === 0 ? '已經有了' : <Unit>{yy(reach.mid)}</Unit>}</b>
           </span>
         )
       )}
@@ -223,7 +217,7 @@ function Events({ d }: { d: Draft }) {
   const { g, m } = useApp();
   const [ev, setEv] = useState<PlanEvent | 'new' | null>(null);
   return (
-    <section className="card" aria-labelledby="ev-h">
+    <section className="card a-events" aria-labelledby="ev-h">
       <div className="card-h">
         <h2 id="ev-h">未來的大筆收支</h2>
         <div className="end">
@@ -273,17 +267,17 @@ function Page() {
       <h1 className="sr">未來</h1>
       <Wall draft={draft} s={s} />
       <div className="page">
-        <div className="split">
+        <div className="split fut">
           <Assumptions {...draft} />
           <div className="stack">
             <Events d={draft.d} />
             <Freedom far={s.far} price={s.price} inflation={draft.d.inflation} />
-            <p className="note out">
-              <Zh>
-                用一千種隨機的漲跌順序試算。「有一半機會」是一千次裡有一半，不是保證；這是依假設推估，不是預測，也不是投資建議。
-              </Zh>
-            </p>
           </div>
+          <p className="note out">
+            <Zh>
+              用一千種隨機的漲跌順序試算。「有一半機會」是一千次裡有一半，不是保證；這是依假設推估，不是預測，也不是投資建議。
+            </Zh>
+          </p>
         </div>
       </div>
       {!wall && sliders && <Echo s={s} draft={draft} />}

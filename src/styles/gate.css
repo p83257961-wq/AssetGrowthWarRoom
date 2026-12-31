@@ -28,7 +28,7 @@
 }
 /* 還沒有資料的頁面：和登入一樣寬、一樣靠左 */
 .blank {
-  min-height: calc(100dvh - var(--bar));
+  min-height: calc(100dvh - var(--bar) - 1px);
   padding-bottom: 30vh;
 }
 .blank .empty {

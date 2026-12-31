@@ -4,13 +4,15 @@ import { useApp } from '../../ctx';
 import { deviationLabel } from '../../data/alloc';
 import { autoAdd, futureEvents, goalMonths, nextStop, priceAt, simBase } from '../../data/assume';
 import { addMonths, axisWan, gap, mdOf, pct, wan } from '../../data/format';
+import { EMERGENCY } from '../../data/types';
 import { Amt, Cat, Ruler, Unit, catName, cx } from '../../ui/kit';
 import { useMask } from '../../ui/prefs';
 
 /** 現金與備用金：能撐多久 */
 export function CashCard() {
-  const { m, open } = useApp();
+  const { a, m, open } = useApp();
   if (!m.hasHoldings) return null;
+  const safe = a.assets.find((x) => x.category === EMERGENCY);
   return (
     <section className="card a-cash" aria-labelledby="cash-h">
       <div className="card-h">
@@ -31,15 +33,32 @@ export function CashCard() {
         </div>
         <div>
           <dt>緊急備用金</dt>
-          <dd>{m.totals.emergency > 0 ? <Amt v={m.totals.emergency} /> : <span className="mut">還沒記</span>}</dd>
+          <dd>
+            {m.totals.emergency > 0 ? (
+              <Amt v={m.totals.emergency} />
+            ) : (
+              <>
+                <button
+                  className="link soft"
+                  onClick={() => open(safe ? { k: 'asset', id: safe.id } : { k: 'asset', category: EMERGENCY })}
+                >
+                  還沒記，加進來
+                </button>
+                <span className="only-p">還沒記</span>
+              </>
+            )}
+          </dd>
         </div>
         <div>
           <dt>可以撐多久</dt>
           <dd>
             {m.runway === null ? (
-              <button className="link soft" onClick={() => open({ k: 'goal', focus: 'exp' })}>
-                填每月生活費
-              </button>
+              <>
+                <button className="link soft" onClick={() => open({ k: 'goal', focus: 'exp' })}>
+                  填每月生活費
+                </button>
+                <span className="only-p">—</span>
+              </>
             ) : m.runway >= 1 ? (
               `${m.runway.toFixed(1)} 個月`
             ) : (
@@ -48,7 +67,7 @@ export function CashCard() {
           </dd>
         </div>
       </dl>
-      {m.checkedAt && <p className="note foot">餘額是 {mdOf(new Date(m.checkedAt))} 確認的</p>}
+      {m.cashAt > 0 && <p className="note foot">餘額是 {mdOf(new Date(m.cashAt))} 確認的</p>}
     </section>
   );
 }
@@ -210,10 +229,10 @@ export function GoalCard() {
                   {s.at !== null ? (
                     <>
                       {addMonths(m.cur, s.at).slice(0, 4)}
-                      {'\u00a0'}年有一半機會在這以上
+                      {'\u00a0'}年有一半機會超過 {mask(axisWan(s.v))}
                     </>
                   ) : (
-                    '30 年後，在這以上的機會不到一半'
+                    `30 年後，超過 ${mask(axisWan(s.v))}的機會不到一半`
                   )}
                 </span>
               </p>
@@ -221,7 +240,7 @@ export function GoalCard() {
           ))}
           <p className="note">
             照年化報酬 {pct(assume.r, assume.r % 1 ? 1 : 0)}、
-            {add === 0 ? '不再存錢來' : `每月${add > 0 ? '存' : '拿出'} ${mask(wan(Math.abs(add)))} `}估，
+            {add === 0 ? '不再存錢來' : `每月${add > 0 ? '存' : '拿出'} ${mask(wan(Math.abs(add)))}`}估，
             <span className="nb">{assume.real ? '目標會跟著通膨墊高' : '沒有扣掉通膨'}</span>。
             <button className="link soft" onClick={() => go('future', 'assume')}>
               改假設

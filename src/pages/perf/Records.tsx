@@ -43,7 +43,7 @@ export default function Records() {
         {m.waiting.length === 0 && <span className="note">金額單位是萬</span>}
         {m.waiting.length > 0 && (
           <span className="note">
-            {m.waiting.map((x) => monthName(x, y)).join('、')}的價格還沒公布完，先用暫估的，到齊就會自動結好
+            {m.waiting.map((x) => monthName(x, y)).join('、')}的價格還沒公布完，先用暫估的，到齊會自動更新
           </span>
         )}
         <div className="end">

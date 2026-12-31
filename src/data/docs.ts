@@ -291,7 +291,7 @@ const growthSpec: DocSpec<GrowthDoc> = {
     const [y, m] = last.split('-').map(Number);
     return clean({
       ...s,
-      prefs: { ...s.prefs, later: Object.entries(s.prefs.later ?? {}).map(([k, m]) => `${k}|${m}`) },
+      prefs: { gain: null, ...s.prefs, later: Object.entries(s.prefs.later ?? {}).map(([k, m]) => `${k}|${m}`) },
       scenarioEvents: s.scenarioEvents.map((e) => {
         const [ey, em] = e.at.split('-').map(Number);
         return { ...e, amount: String(e.amount), month: String(Math.max(1, (ey - y) * 12 + em - m)) };
@@ -303,7 +303,12 @@ const growthSpec: DocSpec<GrowthDoc> = {
   merge(b, l, r, pr, note) {
     const val = <K extends Plain>(k: K): GrowthDoc[K] =>
       r[k] === undefined ? l[k] : mergeValue(b?.[k] as GrowthDoc[K] | undefined, l[k], r[k] as GrowthDoc[K], pr);
-    const past = { records: r.records ?? l.records, flows: r.flows ?? l.flows, trades: r.trades ?? l.trades };
+    // 雲端那份沒有這一欄（以前的版本存的）：它不知道這件事，就是和起點一樣，不是和這台一樣
+    const past = {
+      records: r.records ?? b?.records ?? [],
+      flows: r.flows ?? b?.flows ?? [],
+      trades: r.trades ?? b?.trades ?? [],
+    };
     const h = fuseHistory(b ?? undefined, l, past, pr, note);
     return {
       records: normalizeRecords(h.records),
@@ -416,14 +421,15 @@ const allocSpec: DocSpec<AllocDoc> = {
   },
   writeLocal: (s) => void ls.set(KEYS.alloc, JSON.stringify(s)),
   fromCloud: (raw) => allocFromRaw(raw),
-  // 雲端是「合併寫入」，少寫一個欄位不會把它刪掉，要明白寫成 null
+  // 雲端是「合併寫入」，少寫一個欄位不會把它刪掉，要明白寫成 null。裡面那一層（fxBase 的 est）也是：
+  // 不然雲端永遠留著「還沒公布」，這台永遠覺得和雲端不一樣，會一直上傳停不下來
   toCloud: (s) =>
     clean({
       ...s,
       refData: {
         ...s.refData,
         closings: s.refData.closings ?? [],
-        fxBase: s.refData.fxBase ?? null,
+        fxBase: s.refData.fxBase ? { est: null, ...s.refData.fxBase } : null,
         oldSite: s.refData.oldSite ?? null,
         ...Object.fromEntries(STAMPS.map((k) => [k, s.refData[k] ?? null])),
       },

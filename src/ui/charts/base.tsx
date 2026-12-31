@@ -11,6 +11,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { flushSync } from 'react-dom';
 
 /* 自己畫的 SVG 圖：比圖表套件小一個數量級，字級、格線、互動都能照介面調。
    這裡是每張圖共用的：量寬度、挑刻度、指到哪一格、上面那行讀數 */
@@ -19,6 +20,16 @@ export type P = [number, number];
 
 /** 圖裡的一單位是幾 px：平常是 1，把瀏覽器的字放大，整張圖（字、線、高度）跟著一起放大 */
 const unit = () => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
+/** 圖裡的細線有多粗。畫面縮放不是整數倍時（Windows 的 125%、瀏覽器的 90%），寫 1px 會有的線粗有的線細：
+    換成剛好整數個實際的點，每一條才會一樣 */
+const hair = () => {
+  const k = devicePixelRatio || 1;
+  document.documentElement.style.setProperty('--hair', `${Math.max(1, Math.floor(k)) / k}px`);
+};
+if (typeof document !== 'undefined') {
+  hair();
+  addEventListener('resize', hair);
+}
 export const rem = (h: number) => `${h / 16}rem`;
 
 /** 圖有多寬，用圖裡的單位 */
@@ -32,7 +43,15 @@ export function useWidth<T extends HTMLElement>() {
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
-    return () => ro.disconnect();
+    // 列印：紙比螢幕窄很多，照紙的寬度重畫一次，字才不會跟著縮到看不清楚
+    const paper = () => flushSync(() => setW((v) => v && Math.min(v, el.closest('.deck') ? 400 : 700)));
+    addEventListener('beforeprint', paper);
+    addEventListener('afterprint', fit);
+    return () => {
+      ro.disconnect();
+      removeEventListener('beforeprint', paper);
+      removeEventListener('afterprint', fit);
+    };
   }, []);
   return [ref, w] as const;
 }
@@ -72,6 +91,9 @@ export function pickTicks(xs: number[], minGap: number, prefer: (i: number) => b
   const n = xs.length;
   if (n < 2) return n ? [0] : [];
   const each = (xs[n - 1] - xs[0]) / (n - 1);
+  // 一年以內的，從頭到尾平均分，不用對齊一月
+  const even = n <= 13 ? [1, 2, 3, 4, 6].find((s) => (n - 1) % s === 0 && each * s >= minGap) : undefined;
+  if (even) return Array.from({ length: (n - 1) / even + 1 }, (_, i) => i * even);
   const step = [1, 2, 3, 6, 12, 24, 36, 60, 120].find((s) => each * s >= minGap) ?? 120;
   // 每一格一樣寬，對齊每年的一月，才看得出哪裡換年；每個月都寫的從最右邊（現在）往回數
   const jan = step >= 2 ? [...Array(n).keys()].find(prefer) : undefined;

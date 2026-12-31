@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useApp } from '../ctx';
-import { cashFor, isCashLike } from '../data/close';
+import { acctName, cashFor, isCashLike } from '../data/close';
 import { takeDividends } from '../data/edit';
 import { ago, amountText, digits, native, parseAmount, pctSigned, secret, wan } from '../data/format';
 import { dayText, oddRate } from '../data/quotes';
@@ -132,7 +132,7 @@ export function DividendSheet({ onClose }: { onClose: () => void }) {
                 >
                   {accounts.map((x) => (
                     <option key={x.id} value={x.id}>
-                      {x.name}（{mask(native(x.value, x.currency))}）
+                      {acctName(x)}（{mask(native(x.value, x.currency))}）
                     </option>
                   ))}
                   <option value="">餘額已經改好了</option>

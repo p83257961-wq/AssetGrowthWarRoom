@@ -71,9 +71,13 @@ function roomFor(d: Books, t: Trade, dq: number, dt: number, any = false): 'shar
   }
   return null;
 }
+/** 這筆的錢有沒有交代：從哪個帳戶，或是外面存進來（拿出去）的那一筆 */
+export const paidFrom = (g: Pick<GrowthDoc, 'flows'>, t: Trade): 'acct' | 'flow' | null =>
+  t.acct ? 'acct' : g.flows.some((f) => f.id === opOf(t) && !f.fix) ? 'flow' : null;
 /** 這筆買賣為什麼不能改。closed＝已經月結，數字定了；wait＝股數和錢還沒同步過來；gone＝這一檔不在帳裡了；
-    turned＝拆過股之後又開關過自動更新，股數已經重新算過；nocash＝沒有現金帳戶可以退 */
-export function lockedTrade(d: Books, t: Trade): 'closed' | 'wait' | 'gone' | 'turned' | 'nocash' | null {
+    turned＝拆過股之後又開關過自動更新，股數已經重新算過；nocash＝沒有現金帳戶可以退；
+    lost＝記的時候一起改了好幾個帳戶，不知道錢該退到哪裡（以前的版本記的） */
+export function lockedTrade(d: Books, t: Trade): 'closed' | 'wait' | 'gone' | 'turned' | 'nocash' | 'lost' | null {
   // 月結之後才補記的，股數和錢是記的那天才動的
   const day = t.late && t.o ? dayOf(new Date(t.o)) : t.date;
   if (day <= closedDay(d.g.records)) return 'closed';
@@ -83,7 +87,9 @@ export function lockedTrade(d: Books, t: Trade): 'closed' | 'wait' | 'gone' | 't
   if (t.qty && t.o && (x?.since ?? 0) > t.o) return 'turned';
   // 別台剛按了復原，這份紀錄還沒跟著拿掉
   if (x?.ops?.some((o) => o.off && isAt(t.id, o.id))) return 'gone';
-  return t.acct && !acctOf(d.a.assets, t) ? 'nocash' : null;
+  if (t.acct && !acctOf(d.a.assets, t)) return 'nocash';
+  // 還沒開始月結的，本來就不問錢從哪來
+  return d.g.records.length && Math.abs(t.twd) >= 1 && !paidFrom(d.g, t) ? 'lost' : null;
 }
 /** 整筆刪掉退不退得回去：shares＝買的股數後來又賣掉了，cash＝賣的錢後來又用掉了 */
 export const stuckTrade = (d: Books, t: Trade) => roomFor(d, t, -t.qty, -t.twd);
@@ -178,7 +184,11 @@ function reseat(
 function moveTrade(d: Books, t: Trade, to: TradeForm | null, as: string): Books {
   const fx = d.a.refData.usdToTwd;
   // 每次都從本來的樣子算起：兩台各改過一次的話，才知道是改成多少，不是再加多少
-  const was = t.was ?? t;
+  const old = t.was ?? t;
+  // 紀錄上的台幣是整數，美元換回去會差一分：用當初真的花的那個數字
+  const host = hostOf(withGone(d.a).find((x) => x.id === t.asset)?.ops, t.id);
+  const first = host ? twdOf(host) : NaN;
+  const was = { qty: old.qty, twd: Math.abs(first - old.twd) < 1 ? first : old.twd };
   const goal = to ?? { qty: 0, twd: 0 };
   // 改了日期：平均成本照成交的先後重算
   const day = to && to.date !== t.date ? to.date : undefined;
@@ -199,7 +209,7 @@ function moveTrade(d: Books, t: Trade, to: TradeForm | null, as: string): Books 
     };
     // 換過帳戶的。那時候還沒有新帳戶的（等著月結的那份），錢留在原本的帳戶：那天的總資產一樣
     const away = list === d.a.assets ? withGone(d.a).filter((x) => x.gone) : [];
-    const seated = reseat(list, away, t, to && goal.twd, to?.acct, as, fx, v);
+    const seated = reseat(list, away, t, to && Math.round(goal.twd), to?.acct, as, fx, v);
     if (seated) return seated.map((x) => (x.id === t.asset ? own(x) : x));
     // 帳戶換過的話，之前改的那幾次可能是從別的帳戶進出的
     const others = list.filter((x) => x.id !== pay && x.id !== t.asset).flatMap(aimed);
@@ -236,7 +246,7 @@ function moveTrade(d: Books, t: Trade, to: TradeForm | null, as: string): Books 
   };
   const a = { ...d.a, assets: go(d.a.assets), refData: touched(d.a.refData) };
   return {
-    g: { ...d.g, flows: paidBy(d.g.flows, t, goal.twd, stamp(as)) },
+    g: { ...d.g, flows: paidBy(d.g.flows, t, Math.round(goal.twd), stamp(as)) },
     a: eachHeld(a, (list) => (list.some(hadTrade(t)) ? go(list) : list)),
   };
 }
@@ -293,7 +303,7 @@ export function editTrade(d: Books, id: string, to: TradeForm, op = uid()): Book
   const rate = rateOf(t, hostOf(x?.ops, t.id)?.fx ?? d.a.refData.usdToTwd);
   const px = qty ? { px: Math.round(Math.abs(twd / qty / rate) * 1e4) / 1e4 } : {};
   const as = `e-${op}-${t.id}`;
-  const n = moveTrade(d, t, { qty, twd, date: to.date, ...(seat ? { acct: seat } : {}) }, as);
+  const n = moveTrade(d, t, { qty, twd: signOf(t) * to.twd, date: to.date, ...(seat ? { acct: seat } : {}) }, as);
   const was = t.was ?? { qty: t.qty, twd: t.twd };
   const { late: _, ...rest } = t;
   const late = to.date <= closedDay(d.g.records) ? { late: true } : {};

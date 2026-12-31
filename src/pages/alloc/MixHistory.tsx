@@ -58,7 +58,7 @@ export default function MixHistory() {
         summary={`${name(0)}到 ${name(cols.length - 1)}，各類別占比。左右鍵看每個月，Enter 看明細`}
         readout={(i) => (
           <>
-            <b>{cols[i].day || `${name(i)}底`}</b>
+            <b>{cols[i].day ? `${name(i)}（${cols[i].day} 記的）` : `${name(i)}底`}</b>
             <span>{mask(wan(cols[i].total))}</span>
             <span className="cats-l">
               {cols[i].parts.map((q) => (

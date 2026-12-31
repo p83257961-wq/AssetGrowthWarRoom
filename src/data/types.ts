@@ -26,6 +26,8 @@ export interface MonthPart {
   id: string;
   name: string;
   twd: number;
+  /** 查不到上個月底那天的淨值，是從哪一天算起的 */
+  from?: string;
 }
 
 /** 改了一次數量（現金是金額、自動更新的是股數） */

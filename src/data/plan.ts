@@ -55,6 +55,16 @@ export interface PlanResult {
   next: Asset[];
 }
 
+/** 照這張單子買賣完，美元還差多少要先換（原幣）。賣美股拿回來的、帳戶裡有的都先用掉 */
+export function usdShort(r: PlanResult, assets: Asset[]): number {
+  const cash = assets.reduce((s, x) => (x.category === CASH && x.currency === 'USD' ? s + x.value : s), 0);
+  const net = r.trades.reduce(
+    (s, t) => (t.asset.currency === 'USD' && !isCashLike(t.asset) ? s + (t.side === 'buy' ? t.native : -t.native) : s),
+    0
+  );
+  return Math.max(0, net - cash);
+}
+
 const EPS = 0.5;
 interface Row {
   a: Asset;

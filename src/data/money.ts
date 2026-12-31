@@ -1,4 +1,4 @@
-import { CASH, type AllocDoc, type Asset, type Trade } from './types';
+import { CASH, type AllocDoc, type Asset, type MonthPart, type Trade } from './types';
 import { fromTwd, toTwd } from './alloc';
 import { cashFor, isCashLike, mainCash } from './close';
 import { add, isAuto } from './qty';
@@ -128,7 +128,12 @@ interface Part {
   twd: number;
   /** 價格漲跌 % */
   pct?: number;
+  /** 查不到月底那天的淨值，是從哪一天算起的 */
+  from?: string;
 }
+/** 留在月結裡的樣子 */
+export const partsIn = (m: Moves | null): MonthPart[] | undefined =>
+  m?.parts.map((p) => ({ id: p.key, name: p.name, twd: Math.round(p.twd), ...(p.from ? { from: p.from } : {}) }));
 interface Moves {
   /** 每一檔的漲跌，照影響大小排；匯率也是其中一列（key 是 fx） */
   parts: Part[];
@@ -170,6 +175,7 @@ export function monthMoves(
         category: x.category,
         twd: (x.value - b.cost) * rate(x, fx) + (dividends.get(x.id)?.twd ?? 0),
         ...(x.livePx ? { pct: (x.livePx / b.px - 1) * 100 } : {}),
+        ...(b.near ? { from: b.near } : {}),
       };
     })
     // 這個月賣光、也沒影響的不用列

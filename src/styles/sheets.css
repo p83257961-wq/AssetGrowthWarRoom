@@ -80,21 +80,46 @@ dialog::backdrop {
 .sheet-b {
   flex: 1 1000 auto;
   min-height: min(6rem, 30dvh);
-  padding: 4px 28px 26px;
-  /* 下面還有東西時，邊緣淡掉 */
-  mask-image: linear-gradient(#000 calc(100% - 16px), transparent);
+  padding: 4px calc(28px - var(--sb)) 26px 28px;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-2) transparent;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   align-content: start;
 }
-/* 捲下去之後，上緣也淡掉，字才不會被攔腰切斷 */
-.sheet-b[data-up] {
-  mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 16px), transparent);
+/* 清單的上下緣淡掉，字才不會被攔腰切斷（上緣捲下去才有）。是疊一層漸層，不用 mask：
+   螢幕縮放不是整數倍的時候，mask 會讓整塊內容的字都變糊 */
+.sheet-e {
+  flex: none;
+  position: relative;
+  z-index: 1;
+  height: 0;
+}
+.sheet-e::before,
+.sheet-h::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: var(--sb);
+  bottom: 0;
+  height: 28px;
+  background: linear-gradient(transparent, var(--surface) 72%);
+  pointer-events: none;
+}
+.sheet-h {
+  position: relative;
+}
+.sheet-h::after {
+  top: 100%;
+  bottom: auto;
+  height: 14px;
+  background: linear-gradient(var(--surface), transparent);
+  opacity: 0;
+}
+.sheet-in:has(> .sheet-b[data-up]) > .sheet-h::after {
+  opacity: 1;
 }
 .sheet-f {
   flex: none;
@@ -104,7 +129,6 @@ dialog::backdrop {
   gap: 10px;
   padding: 16px 28px calc(18px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
-  background: var(--surface);
 }
 .sheet-f .btn {
   min-height: 2.75rem;
@@ -343,6 +367,21 @@ body:has(.keys:not([hidden])) .dock {
   align-items: center;
   padding: 7px 0;
 }
+.sheet-f .plus {
+  margin-left: 8px;
+}
+/* 從某一檔的「記買賣」來的：那一列有底色 */
+.upd-r.lit {
+  position: relative;
+}
+.upd-r.lit::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 -10px;
+  border-radius: 12px;
+  background: var(--info-bg);
+}
 .upd-r .in {
   text-align: right;
   scroll-margin-block: 16px;
@@ -580,6 +619,9 @@ body:has(.keys:not([hidden])) .dock {
   .tip:hover {
     background: color-mix(in srgb, var(--info-bg) 88%, var(--ink));
   }
+}
+.tip .grow {
+  text-wrap: balance;
 }
 .tip small {
   display: block;

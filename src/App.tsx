@@ -45,6 +45,7 @@ import {
   cx,
   halfDone,
   keepFocus,
+  keepWhole,
   setAway,
   toast,
   wasQuit,
@@ -316,6 +317,8 @@ export default function App({ signOut }: { signOut: () => void }) {
     toast('備份已下載');
   }, []);
   const later = useCallback((k: string) => patchPrefs((p) => ({ later: { ...p.later, [k]: m.cur } })), [m.cur]);
+  // 要在畫面排字之前就知道有哪些名稱
+  useMemo(() => keepWhole(a.assets.map((x) => x.name)), [a.assets]);
   const ctx: AppCtx = useMemo(
     () => ({
       g,

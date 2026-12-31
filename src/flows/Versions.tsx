@@ -10,6 +10,8 @@ import { useMask } from '../ui/prefs';
 import type { Patch } from '../data/session';
 import { when } from './useRestore';
 
+/** 這一份是怎麼留下來的 */
+const HOW: Record<string, string> = { 每日: '每天自動留的', 雲端每月: '雲端每月留的' };
 /** 以前留下的每一份，新的在前面。這台裝置的馬上就有，雲端的等一下才到 */
 export default function Versions({
   put,
@@ -65,7 +67,7 @@ export default function Versions({
             <span className="grow">
               <b>{when(v.at)}</b>
               <small>
-                {v.reason}：{v.growth.records.length} 個月的紀錄、{v.alloc.assets.length} 項資產
+                {HOW[v.reason] ?? v.reason}，{v.growth.records.length} 個月的紀錄、{v.alloc.assets.length} 項資產
               </small>
             </span>
             <span className="mut">{mask(wan(totalsOf(v.alloc.assets, v.alloc.refData.usdToTwd).total))}</span>

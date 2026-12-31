@@ -90,6 +90,10 @@
   --info-bg: #efece4;
   --toast: #1f2c45;
   --veil: rgba(16, 22, 34, 0.46);
+  /* 桌面蓋上遮罩之後的顏色 */
+  --dim: #8b8c8e;
+  --thumb: rgba(19, 27, 41, 0.26);
+  --thumb-on: rgba(19, 27, 41, 0.46);
   --shade:
     0 0 0 1px rgba(19, 27, 41, 0.045), 0 1px 2px rgba(19, 27, 41, 0.05), 0 16px 30px -20px rgba(19, 27, 41, 0.26);
   --lift: 0 2px 6px rgba(19, 27, 41, 0.08), 0 32px 80px -20px rgba(19, 27, 41, 0.42);
@@ -132,6 +136,8 @@
   --side: clamp(21.25rem, 28vw, 25rem);
   --gut: 32px;
   --bar: 4.125rem;
+  /* 卡片和視窗裡的捲軸占多寬（見 base.css） */
+  --sb: 0px;
   /* 左右留白，橫放手機時要避開瀏海 */
   --pad: max(var(--gut), env(safe-area-inset-left), env(safe-area-inset-right));
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -188,6 +194,9 @@
     --info-bg: #252e40;
     --toast: #33405a;
     --veil: rgba(4, 6, 11, 0.62);
+    --dim: #080b11;
+    --thumb: rgba(255, 255, 255, 0.26);
+    --thumb-on: rgba(255, 255, 255, 0.46);
     --shade: 0 0 0 0 transparent;
     --lift: 0 32px 80px -20px rgba(0, 0, 0, 0.8);
     --c-etf: #92b8f0;

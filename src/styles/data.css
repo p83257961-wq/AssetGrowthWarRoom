@@ -211,7 +211,7 @@
 }
 .stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9.375rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(8.75rem, 1fr));
   gap: 18px 24px;
 }
 .stats dd {

@@ -53,17 +53,23 @@ const press = (t: ToastT) => {
     console.error(e);
   }
 };
-/** 給螢幕閱讀器唸的。這塊一直都在，內容變了才會唸；視窗裡和外面各要有一塊 */
+/** 給螢幕閱讀器唸的。這兩塊一直都在，內容變了才會唸；視窗裡和外面各要有一份。
+    通知和小變化分開放：通知還在畫面上時，調了順序、抓到匯率也唸得到 */
 export function Say() {
   const list = toasts.use();
   const quiet = spoken.use();
   const mask = useMask();
   return (
-    <div className="sr" role="status" aria-live="polite">
-      {list[0]
-        ? `${unwrap(list[0].text, mask)}${list[0].undo ? (list[0].label === '復原' && finePointer() ? '。按 Ctrl 加 Z 可以復原' : `。可以按「${list[0].label}」`) : ''}`
-        : unwrap(quiet, mask)}
-    </div>
+    <>
+      <div className="sr" role="status" aria-live="polite">
+        {list[0]
+          ? `${unwrap(list[0].text, mask)}${list[0].undo ? (list[0].label === '復原' && finePointer() ? '。按 Ctrl 加 Z 可以復原' : `。可以按「${list[0].label}」`) : ''}`
+          : ''}
+      </div>
+      <div className="sr" role="status" aria-live="polite">
+        {unwrap(quiet, mask)}
+      </div>
+    </>
   );
 }
 /** 手機上可以把通知撥掉：往旁邊或往下滑一段就收起來 */

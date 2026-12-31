@@ -1,5 +1,6 @@
 /* ── 持倉表 ── */
 .card.side {
+  padding-right: calc(26px - var(--sb));
   padding-bottom: 24px;
   scroll-margin-top: calc(var(--bar) + 20px);
 }
@@ -9,10 +10,8 @@
   max-height: calc(100dvh - var(--bar) - 40px);
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-2) transparent;
   /* 鍵盤跳到的鎖頭，不要躲在底下固定的結果後面 */
-  scroll-padding-bottom: 150px;
+  scroll-padding-bottom: 15rem;
 }
 .k {
   color: var(--ink-3);
@@ -31,12 +30,15 @@
 }
 .rows {
   --end: 2.25rem;
+  /* 名稱和尺各分到多少剩下的寬度。表格很寬時多給尺，名稱和數字才不會離太遠 */
+  --fr-name: 1.25fr;
+  --fr-bar: 1.3fr;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
 .row {
   display: grid;
-  grid-template-columns: minmax(10.5rem, 1.25fr) 7rem 5rem minmax(7rem, 1.3fr) 4rem 5.6rem var(--end);
+  grid-template-columns: minmax(10.5rem, var(--fr-name)) 7rem 5rem minmax(7rem, var(--fr-bar)) 4rem 5.6rem var(--end);
   gap: 12px;
   align-items: center;
   padding: 0 14px 0 26px;
@@ -46,21 +48,31 @@
 /* 多了「這個月」「買進至今」兩欄。只在桌機排成表格時才用，手機的一列另外排 */
 @media (min-width: 53.76em) {
   .mtd .row {
-    grid-template-columns: minmax(9.75rem, 1.25fr) 6.9rem 4.9rem 3.6rem minmax(5.75rem, 1.1fr) 3.9rem 5.6rem var(--end);
+    grid-template-columns:
+      minmax(10.5rem, var(--fr-name)) 6.9rem 4.9rem 3.6rem minmax(5rem, var(--fr-bar)) 3.9rem 5.6rem
+      var(--end);
     column-gap: 10px;
   }
   .ever .row {
-    grid-template-columns: minmax(10rem, 1.25fr) 6.9rem 4.9rem 6rem minmax(5rem, 1.2fr) 3.9rem 5.6rem var(--end);
+    grid-template-columns:
+      minmax(10rem, var(--fr-name)) 6.9rem 4.9rem 6rem minmax(5rem, var(--fr-bar)) 3.9rem 5.6rem
+      var(--end);
     column-gap: 10px;
   }
   .mtd.ever .row {
     grid-template-columns:
-      minmax(9rem, 1.25fr) 6.7rem 4.6rem 3.6rem 6rem minmax(3.5rem, 1fr) 3.9rem 5.4rem
+      minmax(9rem, var(--fr-name)) 6.7rem 4.6rem 3.6rem 6rem minmax(3.5rem, var(--fr-bar)) 3.9rem 5.4rem
       var(--end);
     column-gap: 8px;
   }
   .row.head > * {
     white-space: nowrap;
+  }
+}
+@media (min-width: 112.5em) {
+  .rows {
+    --fr-name: 0.9fr;
+    --fr-bar: 1.8fr;
   }
 }
 /* 剛好比手機寬一點：先讓出畫尺的位置 */
@@ -106,9 +118,7 @@
 }
 .row.idle span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding-block: 8px;
 }
 .row.idle svg {
   flex: none;
@@ -262,10 +272,11 @@
   z-index: 1;
   display: grid;
   gap: 12px;
-  /* 右邊多蓋一點：鎖頭比清單凸出去，不要露一條邊 */
-  padding: 14px 12px 14px 0;
-  margin-right: -12px;
+  /* 左右多蓋一點：鎖頭比清單凸出去，不要露一條邊。下面也蓋住，不要露出下一列的字頭 */
+  padding: 14px 12px 14px 6px;
+  margin-inline: -6px -12px;
   background: linear-gradient(transparent, var(--surface) 12px);
+  box-shadow: 0 10px 0 var(--surface);
 }
 /* 視窗的內容區下面還有留白，要蓋到底，清單才不會從按鈕下面露出來 */
 .sheet-b .plan-f {
@@ -274,7 +285,7 @@
   padding-bottom: 26px;
 }
 .sheet-b:has(.plan-f) {
-  scroll-padding-bottom: 150px;
+  scroll-padding-bottom: 15rem;
 }
 .side .plan-f {
   bottom: -24px;

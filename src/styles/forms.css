@@ -140,6 +140,10 @@ select.in.sm {
   grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
+.g3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
 .check {
   display: flex;
   align-items: flex-start;

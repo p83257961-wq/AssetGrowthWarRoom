@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useApp } from '../ctx';
-import { cashFor, mainCash } from '../data/close';
+import { acctName, cashFor, mainCash } from '../data/close';
 import { orderKey, type Books } from '../data/edit';
 import { TOO_SOON } from '../data/entry';
 import { addDays, dayOf, digits, native, parseAmount, secret, today, wan } from '../data/format';
@@ -176,7 +176,7 @@ export default function DoneSheet({
                   >
                     {banks.map((x) => (
                       <option key={x.id} value={x.id}>
-                        {x.name}（{mask(native(x.value, x.currency))}）
+                        {acctName(x)}（{mask(native(x.value, x.currency))}）
                       </option>
                     ))}
                   </select>

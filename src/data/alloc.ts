@@ -455,11 +455,14 @@ export function monthBaseline(
     const d = monthEnd(last);
     return { value: worth, date: d, label: `比 ${mdOf(d)}`, source: 'closing', ...(wait.est ? { est: true } : {}) };
   }
-  if (close)
-    return (
-      cands.find((c) => c.source === 'record' && c.value === close.totalAssets && dayOf(c.date) === recordDay(close)) ??
-      null
+  if (close) {
+    const at = cands.find(
+      (c) => c.source === 'record' && c.value === close.totalAssets && dayOf(c.date) === recordDay(close)
     );
+    // 月底那天先按過月結的：價格到齊之後還會補正
+    const later = !!close.fill && !!a.refData.closings?.some((c) => c.day.startsWith(last));
+    return at ? { ...at, ...(later ? { est: true } : {}) } : null;
+  }
   // 只比日期，不比時分；同一天的月結和快照，以月結為準
   const dist = (b: Baseline) =>
     Math.abs(new Date(b.date.getFullYear(), b.date.getMonth(), b.date.getDate()).getTime() - start) +

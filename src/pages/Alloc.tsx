@@ -156,7 +156,10 @@ function Notes() {
       {m.autos.length > 0 && (
         <span>
           名稱旁的 % 是最近一天
-          <span className="hide-m">，「這個月」從月初算起，這個月才買的從買進那天算</span>。都只看價格，不含匯率
+          <span className="hide-m">
+            ，「這個月」從月初算起{m.autos.some((x) => x.liveBase?.near) && '，查不到月初淨值的基金先不寫'}
+          </span>
+          。都只看價格，不含匯率
         </span>
       )}
       {made.length > 0 ? (

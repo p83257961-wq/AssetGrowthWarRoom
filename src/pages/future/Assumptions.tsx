@@ -1,7 +1,7 @@
 import { useApp } from '../../ctx';
 import { autoAdd } from '../../data/assume';
 import { pct, wan, wanSigned } from '../../data/format';
-import { Check, Seg, Slider } from '../../ui/kit';
+import { Check, Seg, Slider, toast } from '../../ui/kit';
 import { useMask } from '../../ui/prefs';
 import type { useDraft } from './useSim';
 
@@ -27,7 +27,13 @@ export default function Assumptions({ d, set, changed, reset, accept }: ReturnTy
             <button className="link soft" onClick={reset}>
               改回去
             </button>
-            <button className="link soft" onClick={accept}>
+            <button
+              className="link soft"
+              onClick={() => {
+                accept();
+                toast('以後就用這組假設');
+              }}
+            >
               就用這組
             </button>
           </div>
@@ -64,7 +70,7 @@ export default function Assumptions({ d, set, changed, reset, accept }: ReturnTy
         hint={
           vol !== null && Math.abs(vol - d.vol) >= 3 ? (
             <>
-              你近一年約 {vol}%，
+              你近一年約 {vol}%<span className="no-p">，</span>
               <button className="link soft" onClick={() => set({ vol })}>
                 用這個
               </button>

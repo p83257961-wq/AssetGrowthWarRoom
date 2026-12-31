@@ -11,17 +11,29 @@ export const finePointer = () => matchMedia('(pointer: fine)').matches;
 /** 中文從詞的中間斷行很難讀。把每個詞包起來，換行只會落在詞和詞之間 */
 const words = 'Segmenter' in Intl ? new Intl.Segmenter('zh-Hant', { granularity: 'word' }) : null;
 const HAN = /[\u4e00-\u9fff]{2,}/;
+/** 瀏覽器的詞庫會拆開、但其實是一個詞的 */
+const TERMS = ['投信投顧公會', '集保結算所', '不送股數'];
+let whole = new RegExp(`(${TERMS.join('|')})`);
+/** 持有項目的名稱也不從中間換行（「摩根中國A股」）。太長的除外，手機一行放不下 */
+export function keepWhole(names: string[]) {
+  const list = [...TERMS, ...names.filter((n) => HAN.test(n) && n.length <= 10)].sort((a, b) => b.length - a.length);
+  whole = new RegExp(`(${[...new Set(list)].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`);
+}
 const split = (s: string): ReactNode =>
   words && HAN.test(s)
-    ? [...words.segment(s)].map((x, i) =>
-        HAN.test(x.segment) ? (
-          <span className="nb" key={i}>
-            {x.segment}
-          </span>
-        ) : (
-          x.segment
+    ? s
+        .split(whole)
+        // 括號裡的那一段排在奇數位：整個名稱，不再切
+        .flatMap((part, i) => (i % 2 ? [part] : [...words.segment(part)].map((x) => x.segment)))
+        .map((w, i) =>
+          HAN.test(w) ? (
+            <span className="nb" key={i}>
+              {w}
+            </span>
+          ) : (
+            w
+          )
         )
-      )
     : s;
 export const Zh = ({ children }: { children: ReactNode }) => (
   <>{Children.map(children, (c) => (typeof c === 'string' ? split(c) : c))}</>
@@ -88,7 +100,7 @@ export function Deck(p: {
             ) : (
               p.value
             )}
-            {p.unit && <small>{p.unit}</small>}
+            {p.unit && <small className={cx(p.unit === '%' && 'per')}>{p.unit}</small>}
           </div>
           {p.sub && <div className="exact">{p.sub}</div>}
         </div>
@@ -135,7 +147,7 @@ export function Line({
 }
 /** 「1,000 萬」「2029 年」「114 股」：單位小一號、灰一點，和 Amt 寫出來的一樣 */
 export function Unit({ children }: { children: string }) {
-  const m = /^(.*\d)(\s?)(萬|億|元|年|股|單位|顆|個百分點)$/.exec(children);
+  const m = /^(.*\d)(\s?)(萬|億|元|年以後|年左右|年|股|單位|顆|個百分點)$/.exec(children);
   return m ? (
     <span className="nb">
       {m[1]}
