@@ -19,15 +19,17 @@ import {
   openFlows,
   perfStats,
   recordDay,
+  strayMonths,
   typicalInflow,
   yearSummaries,
   type Live,
   type SeriesRow,
 } from './calc';
+import { isCashLike, typedAt } from './close';
 import { evenOut, healFlows, present } from './pair';
 import { withGone } from './fuse';
 import { addMonths, dateOf, dayOf, mdOf, monthDiff, monthOf } from './format';
-import { dividendsIn, monthMoves } from './money';
+import { dividendsIn, monthMoves, partsIn } from './money';
 import { isAuto } from './qty';
 import { closeText, dayMove, staleAssets, type OddPrice } from './quotes';
 import { guessTicker, isFund } from './ticker';
@@ -54,6 +56,10 @@ export interface Extra {
   /** 還沒選過漲跌要用什麼顏色 */
   askGain?: boolean;
 }
+
+/** 那個時間點到今天，隔了幾天（看日期，不看幾點） */
+const daysSince = (t: number, today: string) =>
+  t ? Math.round((dateOf(today).getTime() - dateOf(dayOf(new Date(t))).getTime()) / 864e5) : 0;
 
 /** 550 萬是舊版範例的預設值，不是真的 */
 const FAKE_START = 5500000;
@@ -158,6 +164,18 @@ function buildNumbers(g: GrowthDoc, a: AllocDoc, now: Date, extra: Extra) {
   );
   const dues = a.assets.filter((x) => x.liveDue);
 
+  /* 自己填的那些是什麼時候填的 */
+  const manual = a.assets.filter((x) => !isAuto(x) && x.value > 0);
+  /** 最舊的那一項。一項都沒有就是 0 */
+  const oldest = (l: typeof manual) => (l.length ? Math.min(...l.map((x) => typedAt(x, a.refData))) : 0);
+  const cashAt = oldest(manual.filter(isCashLike));
+  /* 一項自動更新的都沒有：填完隔了兩天以上，總資產其實是那一天的，要寫出來 */
+  const invest = manual.filter((x) => !isCashLike(x));
+  const behindOnes = autos.length ? [] : invest.filter((x) => daysSince(typedAt(x, a.refData), today) >= 2);
+  const stuck = oldest(behindOnes)
+    ? { day: dayOf(new Date(oldest(behindOnes))), n: behindOnes.length, all: behindOnes.length === invest.length }
+    : null;
+
   /* 這個月每一檔的漲跌，月底價是上個月的才算。刪掉時說「記錯了」的，等於從來沒有這一檔，不列 */
   const wrong = new Set(g.flows.flatMap((f) => (f.fix ? [f.id] : [])));
   const real = withGone(a).filter((x) => !x.gone || !x.ops?.some((o) => o.to === 0 && !o.off && wrong.has(o.id)));
@@ -200,7 +218,7 @@ function buildNumbers(g: GrowthDoc, a: AllocDoc, now: Date, extra: Extra) {
     missing: missingMonths(now, g.records),
     autos,
     canAuto: a.assets.filter((x) => !isAuto(x) && x.value > 0 && (guessTicker(x) || isFund(x))),
-    manual: a.assets.filter((x) => !isAuto(x) && x.value > 0),
+    manual,
     stale: staleAssets(a.assets, now).filter((x) => x.value > 0),
     closed: closeText(autos.filter((x) => x.value > 0)),
     day,
@@ -215,14 +233,19 @@ function buildNumbers(g: GrowthDoc, a: AllocDoc, now: Date, extra: Extra) {
     netWorth: total - (latest?.liabilities ?? 0),
     liabilities: latest?.liabilities ?? 0,
     inflow: typicalInflow(series),
-    /** 手動填的市值最後一次確認是什麼時候。開了自動股價後，只看還要自己填的那些 */
-    checkedAt: autos.length ? (a.refData.manualAt ?? a.refData.handAt ?? a.refData.valuesAt) : a.refData.valuesAt,
+    /** 自己填的數字裡，最舊的那一項是什麼時候填的（或確認過的）；cashAt＝只看現金帳戶 */
+    checkedAt: oldest(manual),
+    cashAt,
+    /** 市值停在哪一天。n＝有幾項，all＝全部都是。自動更新的、這兩天才填過的就是 null */
+    stuck,
     /** 這個月快結束了，可以月結 */
     canClose: lastDays(now),
     /** 最後一筆月結和現在隔了幾個月 */
     behind: latest ? monthDiff(latest.month, cur) : null,
     /** 還在等月底價的月份 */
     waiting,
+    /** 像是有錢存進來卻沒記的月份：報酬會被算得太高 */
+    strays: strayMonths(g.records, g.trades, g.prefs.hide),
   };
 }
 export type Numbers = ReturnType<typeof buildNumbers>;
@@ -240,7 +263,7 @@ function withPending(g: GrowthDoc, a: AllocDoc, cur: string) {
     // 和真的月結時同一個算法（見 auto 的 finish）：每一檔賺賠多少也先有，月初這幾天才不會整個月不見
     const refData = { ...a.refData, usdToTwd: held.rate, fxBase: undefined };
     const moves = monthMoves({ assets: held.assets, refData }, addMonths(month, -1), dividendsIn(h.trades, month));
-    const parts = moves?.parts.map((p) => ({ id: p.key, name: p.name, twd: Math.round(p.twd) }));
+    const parts = partsIn(moves);
     const done = autoClose(h, held.assets, held.rate, held.day, { parts, now: withGone(a) });
     if (!done) continue;
     h = done.g;
@@ -283,7 +306,7 @@ function yearByAsset(series: SeriesRow[], moves: ReturnType<typeof monthMoves>, 
   if (blank.length)
     put(
       'blank',
-      `${blank.map((r) => Number(r.month.slice(5))).join('、')} 月沒有逐檔紀錄`,
+      `${blank.map((r) => Number(r.month.slice(5))).join('、')} 月沒有每一檔的紀錄`,
       blank.reduce((t, r) => t + (r.gain as number), 0)
     );
   if (moves)

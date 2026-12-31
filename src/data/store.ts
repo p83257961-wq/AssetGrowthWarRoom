@@ -62,6 +62,9 @@ const code = (e: unknown) => String((e as { code?: string })?.code ?? (e as Erro
 const FATAL = /invalid-argument|failed-precondition|not-found|out-of-range|data-loss|unimplemented|resource-exhausted/;
 const DENIED = /permission-denied|unauthenticated/;
 const DEBOUNCE = 700;
+/** 沒有人動手，連續自己上傳這麼多次：多半是哪裡對不起來。之後每次隔兩倍久，最久十分鐘，才不會把雲端一天的額度用完 */
+const RESTLESS = 12;
+const SLOWEST = 6e5;
 /** 送出去這麼久沒有回覆，就當作斷線，等一下重送。那次其實有寫成的話，看編號認得出來 */
 const PATIENCE = 25000;
 const within = <V>(p: Promise<V>, ms: number) => {
@@ -118,6 +121,8 @@ export class SyncedDoc<T extends { clashes: Clash[] }> {
   private retry = 0;
   private again: ReturnType<typeof setTimeout> | null = null;
   private fails = 0;
+  /** 上次有人動手之後，自己上傳了幾次；每閒十分鐘少算一次 */
+  private streak = 0;
   private halted = false;
   /** 雲端確認讀到過了沒 */
   hydrated = false;
@@ -248,7 +253,10 @@ export class SyncedDoc<T extends { clashes: Clash[] }> {
     // 還沒跟雲端對過就先動手改：以動手前的樣子當基準，之後合併才分得出哪些是新改的
     if (this.base === null) this.base = this.state;
     this.state = next;
-    if (!auto) this.editedAt = Date.now();
+    if (!auto) {
+      this.editedAt = Date.now();
+      this.streak = 0;
+    }
     this.persist();
     this.emit();
     this.schedule();
@@ -357,7 +365,10 @@ export class SyncedDoc<T extends { clashes: Clash[] }> {
     if (!this.hydrated) return; // 還沒讀到雲端：先存本機，讀到後 receive() 會接手
     if (this.timer) clearTimeout(this.timer);
     this.setStatus('saving');
-    this.timer = setTimeout(() => void this.push(), delay);
+    const idle = Math.floor((Date.now() - this.syncedAt) / SLOWEST);
+    this.streak = Math.max(0, this.streak - Math.max(0, idle));
+    const slow = Math.min(SLOWEST, delay * 2 ** Math.max(0, this.streak - RESTLESS));
+    this.timer = setTimeout(() => void this.push(), slow);
   }
 
   /** 立即上傳（切到背景、關閉頁面前） */
@@ -430,7 +441,7 @@ export class SyncedDoc<T extends { clashes: Clash[] }> {
         const merged = this.fuse(this.baseFor(raw) ?? sent, sent, remote, remoteAt > editedAt);
         // 雲端還沒有這份文件、手上也是空的，就不要去建立
         if (!this.needsPush(remote, merged) || (!raw && this.spec.isEmpty(merged)))
-          return { write: null, result: { done: merged, log: logOf(raw), bare: '' } };
+          return { write: null, result: { done: merged, log: logOf(raw), bare: '', wrote: false } };
         const id = newId();
         const log = [...logOf(raw), id].slice(-8);
         // 記的是「我們送出時的內容」，不是合併結果：下次比對時，合併進來的別人的改動才不會被當成我們改回去
@@ -439,10 +450,11 @@ export class SyncedDoc<T extends { clashes: Clash[] }> {
         // 記「最後修改時間」而不是上傳時間：離線改完晚點才上傳，也能跟別台公平比先後
         return {
           write: { ...this.spec.toCloud(merged), updatedAtClient: Math.max(editedAt, remoteAt), log },
-          result: { done: merged, log, bare: raw && !logOf(raw).length ? whenOf(raw) : '' },
+          result: { done: merged, log, bare: raw && !logOf(raw).length ? whenOf(raw) : '', wrote: true },
         };
       });
-      const { done, log, bare } = await within(send, PATIENCE);
+      const { done, log, bare, wrote } = await within(send, PATIENCE);
+      if (wrote) this.streak++;
       if (bare) this.bare = { when: bare, at: Date.now() };
       // 上傳途中又改了東西：以剛上傳的內容為基準，把新改動疊回去
       this.state = same(this.state, sent) ? done : this.fuse(sent, this.state, done, false);

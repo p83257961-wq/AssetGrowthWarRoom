@@ -324,7 +324,12 @@ export function dayMove(
   added: (day: string) => number = () => 0
 ): DayMove | null {
   const today = dayOf(now);
-  const priced = assets.filter((a) => isAuto(a) && a.value > 0 && a.livePx && a.livePrev && a.liveDay);
+  /** 今天才賣光的：最近那一天還拿在手上，漲跌也有它的份 */
+  const sold = (a: Asset) =>
+    !(a.value > 0) &&
+    (a.liveHeld ?? 0) > 0 &&
+    !!a.ops?.some((o) => !o.off && !o.fix && o.d < 0 && dayOf(new Date(o.w ?? 0)) === today);
+  const priced = assets.filter((a) => isAuto(a) && (a.value > 0 || sold(a)) && a.livePx && a.livePrev && a.liveDay);
   const from = priced.filter((a) => isFresh(a, today));
   if (!from.length) return null;
   const parts = from
@@ -339,7 +344,7 @@ export function dayMove(
   const stocks = from.filter((a) => marketOf(a) !== 'coin');
   const latest = (stocks.length ? stocks : from).reduce((d, a) => ((a.liveDay as string) > d ? a.liveDay! : d), '');
   const before = total - change - added(latest);
-  const idle = priced.filter((a) => !from.includes(a));
+  const idle = priced.filter((a) => a.value > 0 && !from.includes(a));
   return { change, pct: before > 0 ? (change / before) * 100 : 0, from, idle, parts };
 }
 

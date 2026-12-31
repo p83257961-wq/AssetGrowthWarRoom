@@ -3,12 +3,25 @@ import { CASH, EMERGENCY, OTHER } from './types';
 import { inOf, outOf } from './calc';
 import { closingHeld, snapDate, snapshotNearMonthEnd, totalsOf } from './alloc';
 import { addMonths, dayOf, mdOf, monthEnd, monthName, monthOf } from './format';
+import { isValue } from './ops';
 import { isAuto } from './qty';
 
-/** 有人動手改了持倉。存提款、快照和自動月結都靠這兩個時間判斷數字是哪一天的 */
-export const touched = (r: RefData): RefData => ({ ...r, valuesAt: Date.now(), handAt: Date.now() });
+/** 整張清單最後一次確認過是什麼時候。以前沒有分開記，就是最後一次動手的時間 */
+const wholeAt = (r: RefData) => r.manualAt ?? r.handAt ?? r.valuesAt ?? 0;
+/** 有人動手改了持倉。存提款、快照和自動月結都靠這兩個時間判斷數字是哪一天的。
+    只改了其中一項，其他的還是原本那天的：第一次動手之前，先把原本的時間留下來 */
+export const touched = (r: RefData): RefData => ({
+  ...r,
+  ...(wholeAt(r) ? { manualAt: wholeAt(r) } : {}),
+  valuesAt: Date.now(),
+  handAt: Date.now(),
+});
 /** 使用者看過整張清單、手動的市值都確認過了 */
 export const confirmed = (r: RefData): RefData => ({ ...touched(r), manualAt: Date.now() });
+/** 這一項手動填的數字是什麼時候的：最後一次重填、或整張清單最後一次確認，看哪個比較晚。
+    買賣、存提款帶著加減的不算，那不是照著帳戶填的 */
+export const typedAt = (x: Pick<Asset, 'ops'>, r: RefData): number =>
+  Math.max(wholeAt(r), ...(x.ops ?? []).map((o) => ((o.to !== undefined || isValue(o.id)) && !o.off ? (o.w ?? 0) : 0)));
 
 const largest = (list: Asset[]): Asset | undefined => [...list].sort((a, b) => b.value - a.value)[0];
 /** 錢進出的主要現金帳戶：有設目標的那個，沒有就最大的 */
@@ -25,6 +38,9 @@ export const cashFor = (assets: Asset[], a?: Pick<Asset, 'currency' | 'payer'>):
     mainCash(assets)
   );
 };
+/** 選帳戶的清單上怎麼寫：緊急備用金那個常常也叫「現金」，要分得出來 */
+export const acctName = (x: Pick<Asset, 'name' | 'category'>) =>
+  x.category === EMERGENCY && !x.name.includes('備用') ? `${EMERGENCY}：${x.name}` : x.name;
 export const isCashLike = (a: Pick<Asset, 'category'>) => a.category === CASH || a.category === EMERGENCY;
 
 interface Prefill {
@@ -73,7 +89,7 @@ function totalAt(
   const from =
     month < cur
       ? `找不到 ${name}底的總資產，先帶入現在的，請改成當時的數字`
-      : `已帶入現在的總資產${a.assets.some(isAuto) ? '，月底之後會自動補到最後一天' : ''}`;
+      : `已帶入現在的總資產${a.assets.some(isAuto) ? '，月底的價格到齊會自動更新' : ''}`;
   const here = { total: t.total, cash: t.cash + t.emergency, other: t.other, asOf: dayOf(now), from };
   return month === cur ? { ...here, fill: 'now' } : here;
 }

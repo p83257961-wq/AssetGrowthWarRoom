@@ -41,7 +41,41 @@ export interface SeriesRow extends RecordRow {
   fixed: number;
   /** 有大筆存提款、不知道當天的總資產：報酬是照天數估的 */
   loose: boolean;
+  /** 從最高點到這裡，中間有這樣的月份：離最高點多少也是估的 */
+  dropLoose: boolean;
 }
+
+/** 這個月現金多了一大筆，存進來卻沒記到那麼多，投資的部分也沒有跟著變少（不是賣股票換的）：
+    多半是貸款、獎金忘了記成存進來，會被當成投資賺的。回傳多了多少，不像的就是 0。
+    sold＝那個月有記錄的賣股票，拿回來多少 */
+export function strayCash(
+  prev: Pick<RecordRow, 'totalAssets' | 'cashAssets'>,
+  r: Pick<RecordRow, 'totalAssets' | 'cashAssets' | 'netIn' | 'netOut'>,
+  sold = 0
+): number {
+  // 以前沒填現金的，不知道多了多少
+  if (!(prev.cashAssets > 0)) return 0;
+  const more = r.cashAssets - prev.cashAssets - (r.netIn - r.netOut) - Math.max(0, sold);
+  const rest = r.totalAssets - r.cashAssets - (prev.totalAssets - prev.cashAssets);
+  return more >= Math.max(1e5, prev.totalAssets * 0.05) && rest >= more * -0.3 ? Math.round(more) : 0;
+}
+
+/** 哪幾個月像是有錢存進來卻沒記，各多少。中間漏了月份的看不出來；按過「沒問題」的（skip）不算 */
+export const strayMonths = (
+  records: RecordRow[],
+  trades: { date: string; twd: number }[],
+  skip: string[] = []
+): { month: string; twd: number }[] =>
+  records.flatMap((r, i) => {
+    const p = records[i - 1];
+    if (!p || monthDiff(p.month, r.month) !== 1 || skip.includes(strayKey(r.month))) return [];
+    const twd = strayCash(p, r, soldIn(trades, r.month));
+    return twd ? [{ month: r.month, twd }] : [];
+  });
+export const strayKey = (month: string) => `stray-${month}`;
+/** 那個月賣股票拿回來多少，扣掉買的 */
+export const soldIn = (trades: { date: string; twd: number }[], month: string) =>
+  trades.reduce((s, t) => (t.date.startsWith(month) ? s - t.twd : s), 0);
 
 /** 當初從舊檔案匯入時留下的備註，不是使用者寫的 */
 export const IMPORTED = '歷史資料導入';
@@ -99,7 +133,12 @@ export function normalizeRecords(list: unknown): RecordRow[] {
 const partsOf = (list: Partial<MonthPart>[]): MonthPart[] =>
   list
     .filter((x) => x?.id && num(x.twd))
-    .map((x) => ({ id: String(x.id), name: String(x.name ?? ''), twd: num(x.twd) }));
+    .map((x) => ({
+      id: String(x.id),
+      name: String(x.name ?? ''),
+      twd: num(x.twd),
+      ...(isDay(x.from) ? { from: String(x.from) } : {}),
+    }));
 
 const at = (day: string) => dateOf(day).getTime();
 export const dayNo = (day: string) => at(day) / 864e5;
@@ -107,7 +146,9 @@ const between = (a: string, b: string) => dayNo(b) - dayNo(a);
 /** 報酬率的分母：期初的錢，加上這段期間的存提款 × 它在場的時間比例。大筆提領到幾乎歸零時才退回期初 */
 function baseOf(start: number, moves: Move[], from: number, to: number): number {
   const all = Math.max(1, to - from);
-  const b = start + moves.reduce((s, m) => s + m.amount * Math.min(1, Math.max(0, (to - m.t) / all)), 0);
+  // 更正的從一開始就當作改對了，不管是在哪個月改的
+  const part = (m: Move) => (m.fix ? 1 : Math.min(1, Math.max(0, (to - m.t) / all)));
+  const b = start + moves.reduce((s, m) => s + m.amount * part(m), 0);
   return b > start * 0.2 ? b : start;
 }
 /** 存提款占總資產這麼多，就記下當天的總資產；多到這樣卻不知道的，報酬只能說「約」 */
@@ -185,6 +226,7 @@ export function buildSeries(records: RecordRow[], flows: Flow[] = [], live?: Liv
   const s = more ? [...more.rows, more.row] : sorted;
   let peak = 1;
   let cum = 1;
+  let shaky = false;
   /** 還沒算進任何一期的存提款，和從哪一天開始累積 */
   let pending: Move[] = [];
   let from = s[0] ? recordDay(s[0]) : '';
@@ -224,6 +266,8 @@ export function buildSeries(records: RecordRow[], flows: Flow[] = [], live?: Liv
       from = day;
     }
     if (rate !== null) cum *= Math.max(0, 1 + rate / 100);
+    // 創了新高，之前的都不影響
+    shaky = cum < peak && (shaky || loose);
     peak = Math.max(peak, cum);
     return {
       ...r,
@@ -243,6 +287,7 @@ export function buildSeries(records: RecordRow[], flows: Flow[] = [], live?: Liv
       moves,
       fixed: fixedOf(moves),
       loose,
+      dropLoose: shaky,
     };
   });
 }
@@ -386,6 +431,9 @@ interface PerfStats {
   /** 那段期間有大筆存提款、不知道當天的總資產：報酬是估的 */
   recentLoose: boolean;
   loose: boolean;
+  /** 現在離最高點多少、跌最深的那次，是不是估的 */
+  dropLoose: boolean;
+  maxLoose: boolean;
   /** 最近一年的年波動；不到 6 個單月就不算 */
   recentVol: number | null;
   winRate: number;
@@ -457,6 +505,8 @@ export function perfStats(series: SeriesRow[]): PerfStats | null {
     recentYear: Math.abs(at(from.day) - goal) < 45 * 864e5,
     recentLoose: series.some((r) => r.loose && r.day > from.day),
     loose: series.some((r) => r.loose),
+    dropLoose: last.dropLoose,
+    maxLoose: low.dropLoose,
     recentVol: year.length >= 6 ? std(year) * Math.sqrt(12) : null,
     winRate: rates.length ? (wins / rates.length) * 100 : 0,
     wins,

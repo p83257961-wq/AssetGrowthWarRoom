@@ -3,7 +3,7 @@ import { totalsOf } from './alloc';
 import { BIG } from './calc';
 import { dayOf } from './format';
 import { KEEP_GONE, mateOf, overAll, uncount, withGone } from './fuse';
-import { aimOf, changed, costOf, cutId, fixOf, isAt, KEEP, twdOf, undone } from './ops';
+import { aimOf, changed, costOf, cutId, fixOf, isAt, isFixId, KEEP, twdOf, undone } from './ops';
 import { isMoney } from './qty';
 
 /* 持倉和紀錄（存提款、買賣）是兩份文件，分開送、分開合。兩台同時動過、只送到一半、被舊網站蓋掉，
@@ -29,9 +29,17 @@ export const loosen = (flows: Flow[], gone: Flow | undefined): Flow[] =>
 /* ── 兩台同時動過 ── */
 /** 用外面的錢買的，那筆存進來的錢跟著改成 twd */
 export const paidBy = (flows: Flow[], t: Trade, twd: number, w: number): Flow[] => {
-  const mine = t.acct ? undefined : flows.find((f) => f.id === opOf(t) && !f.in);
-  if (!mine) return flows;
-  const amount = mine.amount + twd - t.twd;
+  if (t.acct) return flows;
+  const line = flows.filter((f) => rootOf(f.id) === opOf(t) && !f.fix && !lessOf(f));
+  const mine = line.find((f) => !f.in);
+  const more = twd - t.twd;
+  if (!mine) {
+    // 已經算進月結的那一筆不動，差的是現在才動的錢：另外記在現在這一期（和 squareFlows 同一個編號）
+    if (!line.length || Math.abs(more) < 1) return flows;
+    const { in: _, was: _w, ...rest } = line[0];
+    return byDate([{ ...rest, id: `${opOf(t)}~x`, amount: more, w, by: t.id }, ...flows]);
+  }
+  const amount = mine.amount + more;
   const next = flows.flatMap((f) => (f !== mine ? [f] : Math.abs(amount) < 1 ? [] : [{ ...f, amount, w, by: t.id }]));
   return loosen(next, mine);
 };
@@ -158,6 +166,12 @@ export function evenOut(d: Books): Books {
 
 /** 「編號~…」是同一次動作後來又補記的 */
 const rootOf = (id: string) => id.replace(/~.*$/, '');
+/** 同一次動作的存提款和更正是兩筆，分開對 */
+const lineOf = (id: string) => (isFixId(id) ? `${rootOf(id)}~f` : rootOf(id));
+/** 那一次動到的（o）算不算在這一筆裡：更正的看它身上寫的是哪一筆（r），存提款的只看真的進出的錢。
+    「記錯了，沒有這一項」是把整項拿掉，那一次本身不是更正，編號一樣的就是它 */
+export const partOf = (o: Op, f: Pick<Flow, 'id' | 'fix'>) =>
+  isFixId(f.id) ? (o.r ? lineOf(o.r) === lineOf(f.id) : !!o.off) : !!o.fix === !!f.fix || (!!f.fix && f.id === o.id);
 /** 這筆存提款是因為哪一次動作 */
 export const causeOf = (f: Flow) => lessOf(f) || rootOf(f.id);
 /** 多久以內的才對帳：更早的紀錄可能已經被擠掉，對不準 */
@@ -174,15 +188,16 @@ export function squareFlows(d: Books): Books {
       for (const k of new Set([...rootsOf(o.id), ...rootsOf(aimOf(o.id))])) by.set(k, [...(by.get(k) ?? []), o]);
   const mine = new Map<string, Flow[]>();
   for (const f of d.g.flows) {
-    const id = rootOf(f.id);
-    if (by.has(id) && !lessOf(f) && !f.acct) mine.set(id, [...(mine.get(id) ?? []), f]);
+    const id = `${lineOf(f.id)}${f.fix ? '+' : ''}`;
+    if (by.has(rootOf(f.id)) && !lessOf(f) && !f.acct) mine.set(id, [...(mine.get(id) ?? []), f]);
   }
   const early = since(rows);
   const now = Date.now();
   const drop = new Set<Flow>();
   const more: Flow[] = [];
-  for (const [id, list] of mine) {
-    const ops = by.get(id) as Op[];
+  for (const list of mine.values()) {
+    const id = rootOf(list[0].id);
+    const ops = (by.get(id) as Op[]).filter((o) => partOf(o, list[0]));
     const first = Math.min(...ops.filter((o) => isAt(o.id, id)).map((o) => o.w ?? 0));
     if (!Number.isFinite(first) || first <= early || first < now - RECENT) continue;
     if (ops.some((o) => o.to !== undefined && !(o.fix && o.px))) continue;
@@ -196,7 +211,7 @@ export function squareFlows(d: Books): Books {
     if (open) drop.add(open);
     const amount = (open?.amount ?? 0) + off;
     const { in: _, ...rest } = open ?? list[0];
-    if (Math.abs(amount) >= 1) more.push({ ...rest, id: open?.id ?? `${id}~x`, amount });
+    if (Math.abs(amount) >= 1) more.push({ ...rest, id: open?.id ?? `${lineOf(list[0].id)}~x`, amount });
   }
   if (!more.length && !drop.size) return d;
   return { ...d, g: { ...d.g, flows: byDate([...more, ...d.g.flows.filter((f) => !drop.has(f))]) } };
@@ -211,7 +226,8 @@ export function tie(was: Books, now: Books): Books {
   const old = new Set([...was.g.flows, ...was.g.trades].map((x) => x.id));
   const mark = <T extends { id: string; o?: number }>(l: T[]) =>
     l.map((x) => {
-      const o = old.has(x.id) ? undefined : fresh.find((p) => isAt(p.id, x.id) || isAt(x.id, p.id));
+      const id = rootOf(x.id);
+      const o = old.has(x.id) ? undefined : fresh.find((p) => isAt(p.id, id) || isAt(id, p.id));
       return o ? { ...x, o: o.w } : x;
     });
   // 大筆的，順便記下還沒加進去之前的總資產
@@ -219,8 +235,10 @@ export function tie(was: Books, now: Books): Books {
   const big = (f: Flow) => f.o && !old.has(f.id) && !f.fix && total > 0 && Math.abs(f.amount) >= total * BIG;
   const flows = mark(now.g.flows).map((f) => (big(f) ? { ...f, was: Math.round(total) } : f));
   const g = { ...now.g, flows, trades: mark(now.g.trades) };
-  const mine = g.flows.filter((f) => f.o && !old.has(f.id)).map((f) => f.id);
-  const root = (o: Op) => (had.has(o.id) ? undefined : mine.find((id) => isAt(o.id, id)));
+  const mine = g.flows.filter((f) => f.o && !old.has(f.id));
+  const root = (o: Op) =>
+    // 更正的已經寫好是哪一筆了（見 edit 的 noteFixed）
+    had.has(o.id) || o.fix ? undefined : mine.find((f) => isAt(o.id, rootOf(f.id)) && partOf(o, f))?.id;
   const go = (x: Asset): Asset =>
     x.ops?.some(root) ? { ...x, ops: x.ops.map((o) => (root(o) ? { ...o, r: root(o) } : o)) } : x;
   return { g, a: mine.length ? { ...now.a, assets: now.a.assets.map(go), removed: now.a.removed.map(go) } : now.a };
@@ -265,9 +283,9 @@ export function lostIn(d: Books): (Flow | Trade)[] {
     編號一樣，之後真的送到了也只算一次 */
 export function healFlows(d: Books): Books {
   const all = withGone(d.a).flatMap((x) => (x.ops ?? []).filter((o) => !o.off).map((o) => ({ x, o })));
-  const have = new Set(d.g.flows.map((f) => rootOf(f.id)));
+  const have = new Set(d.g.flows.map((f) => lineOf(f.id)));
   const want = new Map<string, typeof all>();
-  for (const p of all) if (p.o.r && !have.has(p.o.r)) want.set(p.o.r, [...(want.get(p.o.r) ?? []), p]);
+  for (const p of all) if (p.o.r && !have.has(lineOf(p.o.r))) want.set(p.o.r, [...(want.get(p.o.r) ?? []), p]);
   const aimAt = (o: Op, id: string) => isAt(aimOf(o.id), id);
   const more = [...want].flatMap(([id, found]): Flow[] => {
     // 整筆刪掉的，存提款本來就該跟著不見，不是還沒送到

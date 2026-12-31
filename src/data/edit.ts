@@ -1,13 +1,13 @@
 import type { AllocDoc, Asset, Flow, Order, RecordRow, RefData, Trade } from './types';
-import { EMERGENCY } from './types';
+import { CASH, EMERGENCY } from './types';
 import { toTwd } from './alloc';
 import { recordDay } from './calc';
-import { cashFor, confirmed, mainCash, touched } from './close';
-import { addMonths, lead, monthOf, today, uid } from './format';
+import { cashFor, mainCash, touched } from './close';
+import { addMonths, dayOf, lead, monthOf, today, uid } from './format';
 import { addFlowTo, dropFlow, KEEP_GONE, withGone } from './fuse';
 import { settle, shift, throughCash, type Source } from './money';
 import { byDate, loosen, missing, type Books } from './pair';
-import { fixOf, isAt, KEEP_TRADES, splitSince, timesOf } from './ops';
+import { fixId, fixOf, isAt, KEEP_TRADES, splitSince, timesOf, valueId } from './ops';
 import { add, amend, bury, exchange, isAuto, isMoney, put, qtyOf, recast, reprice, split, stamp } from './qty';
 import { stopAuto } from './quotes';
 import { eachClosing, eachHeld, waiting } from './roll';
@@ -136,9 +136,19 @@ function noteFix(d: Books, amount: number, note: string, id: string, date = toda
   const flows = d.g.flows.map((f) => (f.was && !f.in ? { ...f, was: f.was + twd } : f));
   return { ...d, g: { ...d.g, flows: byDate([{ id, date, amount: twd, note, fix: true }, ...flows]) } };
 }
-/** 記下這一次更正了哪幾檔、一共差多少。還在等月結的那份也改到的，就算在那個月；沒改到的算在現在這一期 */
-const noteFixed = (d: Books, op: string): Books => {
+/** 記下這一次更正了哪幾檔、一共差多少。還在等月結的那份也改到的，就算在那個月；沒改到的算在現在這一期。
+    was＝改之前的持倉。上一筆月結是自己填的總資產：它不是用股數算的，股數錯了它也沒有跟著錯，
+    所以差多少就是這一期少算（多算）了多少，不用另外記更正。這一期買賣過又不是推算的，錯的是那幾筆買賣，還是要記 */
+const noteFixed = (d: Books, op: string, was: Asset[]): Books => {
   type Row = { id: string; name: string; twd: number };
+  const sure = (l: Row[], month?: string) => {
+    const last = [...d.g.records].reverse().find((r) => !month || r.month < month);
+    if (!last || last.fill || last.auto || last.parts?.length) return l;
+    const from = recordDay(last);
+    const when = (t: Trade) => (t.o ? dayOf(new Date(t.o)) : t.date);
+    const deal = (id: string) => d.g.trades.some((t) => t.asset === id && !!t.qty && when(t) > from);
+    return l.filter((x) => deal(x.id) && !was.find((y) => y.id === x.id)?.liveEst);
+  };
   const of = (l: Asset[]) =>
     l.flatMap((x) =>
       (x.ops ?? []).filter((o) => o.id === op && o.fix).map((o): Row => ({ id: x.id, name: x.name, twd: fixOf(o) }))
@@ -159,18 +169,30 @@ const noteFixed = (d: Books, op: string): Books => {
     const names = l.map((x) => x.name);
     const note = `更正股數：${names.slice(0, 2).join('、')}${names.length > 2 ? `等 ${names.length} 檔` : ''}`;
     const twd = l.reduce((s, x) => s + x.twd, 0);
-    return noteFix(to, twd, note, id, day);
+    const n = noteFix(to, twd, note, id, day);
+    if (n === to) return to;
+    // 算在這一筆裡的是哪幾檔，寫在它們身上：對帳、補上只送到一半的，都只看這幾檔
+    const tag = (x: Asset): Asset =>
+      l.some((y) => y.id === x.id) && x.ops
+        ? { ...x, ops: x.ops.map((o) => (o.id === op && o.fix ? { ...o, r: id } : o)) }
+        : x;
+    const closings = n.a.refData.closings?.map((c) => (c.day === day ? { ...c, assets: c.assets.map(tag) } : c));
+    const refData = closings ? { ...n.a.refData, closings } : n.a.refData;
+    return { ...n, a: { ...n.a, assets: n.a.assets.map(tag), refData } };
   };
-  return put(put(all, then, op, held?.day), now, then.length ? `${op}~x` : op);
+  // 同一次可能也記了存提款，編號不能一樣，不然同步時會被當成同一筆
+  const pending = d.a.refData.closings?.some((c) => !c.rough);
+  const [old, cur] = [sure(then, held?.day.slice(0, 7)), pending ? now : sure(now)];
+  return put(put(all, old, fixId(op), held?.day), cur, fixId(op, old.length > 0));
 };
-/** 弄清楚一筆錢的來去：互換就改另一邊，外面進出就記一筆 */
+/** 弄清楚一筆錢的來去：互換就改另一邊，外面進出就記一筆。
+    acct＝這筆存提款就是那個帳戶的餘額變了多少；via＝賣掉（買進）投資換的，錢進出哪個帳戶 */
 function explain(
   d: Books,
   m: { net: number; src: Source } | undefined,
   note: string,
   id: string,
-  acct?: string,
-  day = today()
+  { acct, via = acct, day = today() }: { acct?: string; via?: string; day?: string } = {}
 ): Books {
   if (!m || Math.abs(m.net) < 1) return d;
   const fx = d.a.refData.usdToTwd;
@@ -182,7 +204,7 @@ function explain(
   const assets = settle(d.a.assets, m.net, m.src, fx, id, day).map((x, i) => {
     if (x.id !== m.src.with || !isAuto(x)) return x;
     // 只知道金額，股數是用收盤價換算的
-    g = logTrade(g, d.a.assets[i], x, fx, { id: `${id}-${x.id}`, date: day, twd: -m.net, acct });
+    g = logTrade(g, d.a.assets[i], x, fx, { id: `${id}-${x.id}`, date: day, twd: -m.net, acct: via });
     return { ...x, liveEst: true };
   });
   return { g, a: { ...d.a, assets } };
@@ -203,13 +225,15 @@ export interface Change {
   day?: string;
 }
 export function applyChange(a: Asset, c: Change, fx: number, id: string, end?: RefData['fxBase']): Asset {
+  // 手動填的市值變了多少是漲跌，不是錢進出：編號另外取，對帳時才不會算進同一次記的存提款
+  const op = isAuto(a) || isMoney(a) ? id : valueId(id, a.id);
   if (c.add !== undefined) {
     const px = c.paid && isAuto(a) ? c.paid / Math.abs(c.add) / rateOf(a, fx) : undefined;
     // 現金的加減和存提款是同一個編號，月結才對得上；股票是「編號-哪一檔」，和買賣紀錄同一個
-    return add(a, c.add, fx, isAuto(a) ? `${id}-${a.id}` : id, { px, day: c.day });
+    return add(a, c.add, fx, isAuto(a) ? `${id}-${a.id}` : op, { px, day: c.day });
   }
   const fxEnd = end && end.month === a.liveBase?.month ? end.rate : undefined;
-  const { liveEst: _, ...sure } = put(a, c.to as number, fx, c.fix, id, undefined, fxEnd);
+  const { liveEst: _, ...sure } = put(a, c.to as number, fx, c.fix, op, undefined, fxEnd);
   return sure;
 }
 /** 等著月結的那份也更正同樣的股數。now＝現在這一份：那之後才拆股的，換算成那時候的股數 */
@@ -233,10 +257,17 @@ export function ledger(
   /** 錢進出算在最早的那天 */
   const day = list.reduce((x, c) => (dayOf(c) < x ? dayOf(c) : x), list.some((c) => c.day) ? today() : past(on));
   const { usdToTwd: fx, fxBase } = d.a.refData;
-  const cash = list.filter((c) => d.a.assets.some((x) => x.id === c.id && !isAuto(x)));
+  /** 這次餘額也自己改好的帳戶，各變了多少 */
+  const cash = d.a.assets.flatMap((x) => {
+    const c = isMoney(x) && list.find((y) => y.id === x.id);
+    return c ? [{ id: x.id, twd: toTwd(applyChange(x, c, fx, id), fx) - toTwd(x, fx) }] : [];
+  });
   const payer = money?.src.kind === 'swap' ? money.src.with : undefined;
-  // 餘額也自己改好了，而且只改了一個帳戶：錢就是從那裡進出的
-  const acct = payer ?? (cash.length === 1 ? cash[0].id : undefined);
+  /** 買賣的錢是從哪個帳戶進出的。只改了一個就是它；好幾個的話，挑方向對、動得最多的，之後刪掉才知道退到哪裡 */
+  const acctOf = (twd: number) =>
+    cash.length === 1
+      ? cash[0].id
+      : cash.filter((c) => c.twd * twd < 0).sort((p, q) => Math.abs(q.twd) - Math.abs(p.twd))[0]?.id;
   let g = d.g;
   const assets = d.a.assets.map((x) => {
     const c = list.find((y) => y.id === x.id);
@@ -246,6 +277,7 @@ export function ledger(
     if (!c.fix) {
       const sign = (n.liveQty ?? 0) < (x.liveQty ?? 0) ? -1 : 1;
       const date = dayOf(c);
+      const acct = payer ?? acctOf(sign);
       g = logTrade(g, x, n, fx, { id: `${id}-${x.id}`, date, acct, ...(c.paid ? { twd: sign * c.paid } : {}) });
       // 比最近收盤日還早買賣的，那天的漲跌也有它的份
       if (x.liveDay && date < x.liveDay) n.liveHeld = Math.max(0, (x.liveHeld ?? qtyOf(x)) + qtyOf(n) - qtyOf(x));
@@ -254,7 +286,7 @@ export function ledger(
     return payer ? { ...n, payer } : n;
   });
   const fix = list.filter((x) => x.fix);
-  const next: AllocDoc = { ...d.a, assets, refData: confirmed(d.a.refData) };
+  const next: AllocDoc = { ...d.a, assets, refData: touched(d.a.refData) };
   // 月底那份之後可能又買賣過：差幾股就改幾股，不是改成一樣的股數。
   // 那時候沒有、或不夠扣的，錯的是之後記的那幾次：月底那份不動
   const a = !fix.length
@@ -264,8 +296,12 @@ export function ledger(
         const cur = d.a.assets.find((y) => y.id === x.id);
         return n && cur ? mendHeld(x, (n.to as number) - qtyOf(cur), cur, fx, id, fxBase) : x;
       });
-  const n = explain({ g, a }, money, note, id, cash.length === 1 && list.length === 1 ? cash[0].id : undefined, day);
-  if (fix.length) return noteFixed(n, id);
+  const n = explain({ g, a }, money, note, id, {
+    acct: cash.length === 1 && list.length === 1 ? cash[0].id : undefined,
+    via: money && acctOf(-money.net),
+    day,
+  });
+  if (fix.length) return noteFixed(n, id, d.a.assets);
   // 上個月還沒結，補的是上個月的：等著月結的那份也要有。同一次記的可能有幾筆是這個月的，只算到月底為止的那幾筆
   const costOf = (c: Change) => {
     const x = d.a.assets.find((y) => y.id === c.id);
@@ -289,8 +325,12 @@ export function ledger(
 }
 
 /** 核對過的股數：不一樣的更正（不是買賣，月底的股數一起改），一樣的拿掉「推算」的記號。
-    avg＝平均成本，null 是清掉，沒給就不動 */
-export function setCounts(d: Books, list: { id: string; qty: number; avg?: number | null }[], op = uid()): Books {
+    avg＝平均成本，null 是清掉，沒給就不動；loose＝只記了成本，股數還沒核對，「推算」的記號留著 */
+export function setCounts(
+  d: Books,
+  list: { id: string; qty: number; avg?: number | null; loose?: boolean }[],
+  op = uid()
+): Books {
   const fix = list
     .filter((y) => {
       const x = d.a.assets.find((z) => z.id === y.id);
@@ -301,9 +341,9 @@ export function setCounts(d: Books, list: { id: string; qty: number; avg?: numbe
   const assets = n.a.assets.map((x) => {
     const y = list.find((z) => z.id === x.id);
     if (!y || (!x.liveEst && y.avg === undefined)) return x;
-    const { liveEst: _, liveAvg, ...rest } = x;
+    const { liveEst, liveAvg, ...rest } = x;
     const avg = y.avg === undefined ? liveAvg : y.avg;
-    return { ...rest, ...(avg ? { liveAvg: avg } : {}) };
+    return { ...rest, ...(liveEst && y.loose ? { liveEst } : {}), ...(avg ? { liveAvg: avg } : {}) };
   });
   return { ...n, a: { ...n.a, assets } };
 }
@@ -488,10 +528,9 @@ export function saveAsset(
     money,
     old ? x.name : `新增${lead(x.name)}`,
     op,
-    !live && old ? id : undefined,
-    day
+    { acct: !live && old ? id : undefined, day }
   );
-  return go ? noteFixed(n, op) : n;
+  return go ? noteFixed(n, op, d.a.assets) : n;
 }
 /** 移除一項。src＝裡面的錢去哪了 */
 export function removeAsset(d: Books, id: string, src?: Source, wrong = false, op = uid()): Books {
@@ -590,9 +629,18 @@ export function applyTrades(
 ): Books {
   const fx = d.a.refData.usdToTwd;
   let g = d.g;
+  /** 現金不夠扣的，差的只能是外面另外付的；沒有現金帳戶可以放的，就是拿出去了。一起算進存提款，不能變成憑空賺賠的 */
+  let lack = 0;
+  const cashIn = (l: Asset[]) => l.reduce((s, x) => (x.category === CASH ? s + toTwd(x, fx) : s), 0);
   const go = (list: Asset[], now: boolean): Asset[] => {
+    const pay = (l: Asset[], twd: number, id: string, first?: (string | undefined)[]) => {
+      const n = throughCash(l, twd, fx, id, first);
+      const less = cashIn(n) - cashIn(l) - twd;
+      if (now && Math.abs(less) > 2) lack += less;
+      return n;
+    };
     // 先收錢、賣掉的，再買，現金才夠
-    let assets = flow > 0 ? throughCash(list, flow, fx, op) : list;
+    let assets = flow > 0 ? pay(list, flow, op) : list;
     const got = new Set<string>();
     for (const t of [...trades].sort((p, q) => p.twd - q.twd)) {
       const x = assets.find((y) => y.id === t.id);
@@ -604,19 +652,19 @@ export function applyTrades(
       const via = acct(x);
       if (via && t.twd < 0) got.add(via);
       if (auto && now) g = logTrade(g, x, n, fx, { id, date: day, twd: t.twd, acct: via });
-      assets = throughCash(
+      assets = pay(
         assets.map((y) => (y === x ? n : y)),
         -t.twd,
-        fx,
         id,
         [via]
       );
     }
     // 要拿出去的，從剛剛收到錢的帳戶拿
-    return flow < 0 ? throughCash(assets, flow, fx, op, [...got]) : assets;
+    return flow < 0 ? pay(assets, flow, op, [...got]) : assets;
   };
   const assets = go(d.a.assets, true);
-  const moved: Flow[] = Math.abs(flow) < 1 ? [] : [{ id: op, date: day, amount: Math.round(flow), note }];
+  const net = Math.round(flow + lack);
+  const moved: Flow[] = Math.abs(net) < 1 ? [] : [{ id: op, date: day, amount: net, note }];
   return {
     g: {
       ...g,

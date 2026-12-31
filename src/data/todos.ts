@@ -1,7 +1,9 @@
 import { CASH, type AllocDoc, type Clash, type GrowthDoc } from './types';
 import { gapMonths, toTwd } from './alloc';
+import { autoAdd } from './assume';
+import { strayKey } from './calc';
 import { isCashLike } from './close';
-import { addDays, ago, amid, gap, mdOf, monthEnd, monthName, monthOf, pct, secret, wan } from './format';
+import { addDays, ago, amid, dateOf, gap, mdOf, monthEnd, monthName, monthOf, pct, secret, wan } from './format';
 import { OVERSOLD, REMOVED } from './fuse';
 import { KEEP_TRADES } from './ops';
 import { lostIn } from './pair';
@@ -41,6 +43,8 @@ export interface Todo {
   id?: string;
   /** 可以按掉的，按鈕上寫什麼。自動月結好的那種是「沒問題」 */
   skip?: string;
+  /** 最該先做的那一件：後面的數字都靠它，按鈕用實心的 */
+  main?: boolean;
   clash?: Clash;
 }
 export const NEVER = '不再提醒';
@@ -61,6 +65,7 @@ export function buildTodos(g: GrowthDoc, a: AllocDoc, m: Numbers, extra: Extra):
     ...stalePrices(m, extra),
     ...staleFx(a, m, extra),
     ...canAuto(m),
+    ...strays(m, y),
     ...order(g, a),
     ...lostPayer(a),
     ...unpaid(g, a, m),
@@ -72,7 +77,7 @@ export function buildTodos(g: GrowthDoc, a: AllocDoc, m: Numbers, extra: Extra):
   ];
   const hidden = new Set(g.prefs.hide);
   return list.filter((t) => {
-    if (t.skip === NEVER) return !hidden.has(t.key);
+    if (hidden.has(t.key)) return false;
     return t.skip !== LATER || g.prefs.later?.[t.key] !== m.cur;
   });
 }
@@ -274,21 +279,42 @@ function stalePrices(m: Numbers, extra: Extra): Todo[] {
   }));
 }
 
-/** 影響總資產準不準的，排在調整配置前面 */
-const canAuto = (m: Numbers): Todo[] =>
-  m.canAuto.length
-    ? [
-        {
-          key: 'auto',
-          level: 'watch',
-          skip: NEVER,
-          title: `${m.autos.length ? '還有 ' : ''}${m.canAuto.length} 項可以自動更新市值`,
-          detail: '股票、ETF、基金、比特幣每天自動抓價格，不用再自己填',
-          action: 'auto',
-          cta: '開啟',
-        },
-      ]
-    : [];
+/** 影響總資產準不準的，排在調整配置前面。一項都還沒開的，連總資產停在哪一天一起說 */
+function canAuto(m: Numbers): Todo[] {
+  const n = m.canAuto.length;
+  if (!n) return [];
+  const base = { key: 'auto', level: 'watch', skip: NEVER, action: 'auto' } as const;
+  if (m.autos.length)
+    return [{ ...base, title: `還有 ${n} 項可以自動更新市值`, detail: '每天自動抓價格，不用再自己填', cta: '開啟' }];
+  const what = '每天自動抓價格，月底也會自己月結';
+  return [
+    m.stuck
+      ? {
+          ...base,
+          main: true,
+          title: stuckText(m.stuck),
+          detail: `之後的漲跌都沒算進去。${n} 項可以${what}`,
+          cta: '開啟自動更新',
+        }
+      : { ...base, main: true, title: `${n} 項可以自動更新市值`, detail: `${what}，不用再自己填`, cta: '開啟自動更新' },
+  ];
+}
+/** 「市值停在 12/24」；只有一部分沒更新的寫幾項 */
+export const stuckText = (s: NonNullable<Numbers['stuck']>) =>
+  `${s.all ? '' : `${s.n} 項`}市值停在 ${mdOf(dateOf(s.day))}`;
+
+/** 「5 月多了 50.0 萬現金，還沒記是哪來的」。最近的兩個月就好，不要一次列一整排 */
+const strays = (m: Numbers, y: number): Todo[] =>
+  m.strays.slice(-2).map((x) => ({
+    key: strayKey(x.month),
+    level: 'watch',
+    skip: '沒問題',
+    month: x.month,
+    action: 'close',
+    cta: '去改',
+    title: `${monthName(x.month, y)}多了 ${money(x.twd)}現金，還沒記是哪來的`,
+    detail: `現在當成投資賺的，${monthName(x.month, y)}的報酬會太高。貸款、獎金、分紅請加到「當月存進來」`,
+  }));
 
 /** 試算好、放著等成交的單子。下單時要看的是股數，直接寫出來 */
 function order(g: GrowthDoc, a: AllocDoc): Todo[] {
@@ -411,7 +437,7 @@ function closings(g: GrowthDoc, a: AllocDoc, m: Numbers, y: number): Todo[] {
     const flow =
       r.netIn || r.netOut
         ? `存進 ${money(r.netIn)}、拿出 ${money(r.netOut)}，對嗎？`
-        : `沒有記到存提款${m.inflow >= 10000 ? `，平常每個月約存 ${money(m.inflow)}` : ''}。有的話補上`;
+        : `沒有記到存提款${m.inflow >= 10000 ? `，平常每個月約存 ${money(autoAdd(m.inflow))}` : ''}。有的話補上`;
     const wait = r.rough?.length ? `。${roughText(r.rough)}` : '';
     out.push({
       key: `auto-${r.month}`,
@@ -435,7 +461,11 @@ function closings(g: GrowthDoc, a: AllocDoc, m: Numbers, y: number): Todo[] {
       cta: '月結',
       title: missing.length === 1 ? `${monthName(missing[0], y)}還沒月結` : `有 ${missing.length} 個月還沒月結`,
       detail:
-        missing.length === 1 ? '那之後買賣過，月底的數字要請你填' : missing.map((x) => monthName(x, y)).join('、'),
+        missing.length > 1
+          ? missing.map((x) => monthName(x, y)).join('、')
+          : m.autos.length
+            ? '那之後買賣過，月底的數字要請你填'
+            : '沒有自動更新，月底的總資產要請你看一下',
     });
   else if (m.hasHoldings && !m.autos.length && lastDays(m.now) && !g.records.some((r) => r.month === m.cur))
     out.push({
@@ -462,9 +492,9 @@ function closings(g: GrowthDoc, a: AllocDoc, m: Numbers, y: number): Todo[] {
   }
   return out;
 }
-/** 「PLTR 還沒公布月底價，先用最後看到的，到齊會自動補正」 */
+/** 「PLTR 還沒公布月底價，先用最後看到的，到齊會自動更新」 */
 export const roughText = (names: string[]) =>
-  `${gap(names.slice(0, 2).join('、'))}${names.length > 2 ? `等 ${names.length} 項` : ''}還沒公布月底的數字，先用最後看到的，到齊會自動補正`;
+  `${gap(names.slice(0, 2).join('、'))}${names.length > 2 ? `等 ${names.length} 項` : ''}還沒公布月底的數字，先用最後看到的，到齊會自動更新`;
 
 function dividends(m: Numbers): Todo[] {
   if (!m.dues.length || m.dueSum < 30) return [];
@@ -487,6 +517,17 @@ function upkeep(g: GrowthDoc, a: AllocDoc, m: Numbers, extra: Extra): Todo[] {
   const out: Todo[] = [];
   const now = m.now.getTime();
   const age = m.checkedAt ? Math.floor((now - m.checkedAt) / 864e5) : null;
+  // 整站漲跌的顏色，只問一次：排在平常的維護前面，不要被收起來
+  if (extra.askGain && m.hasHoldings)
+    out.push({
+      key: 'gain',
+      level: 'info',
+      skip: '不用',
+      title: '要改成紅漲綠跌嗎？',
+      detail: '現在是綠漲紅跌，之後在設定也能換',
+      action: 'gain',
+      cta: '改',
+    });
   // 剛開始用：帶著他把其他的也加進來
   if (m.hasHoldings && a.assets.length < 3 && !g.records.length)
     out.push({
@@ -503,15 +544,17 @@ function upkeep(g: GrowthDoc, a: AllocDoc, m: Numbers, extra: Extra): Todo[] {
     m.autos.length > 0 &&
     m.manual.every(isCashLike) &&
     m.manual.reduce((s, x) => s + toTwd(x, m.fx), 0) < m.total * 0.05;
-  if (m.manual.length && age !== null && age >= (small ? 30 : 14)) {
+  // 上面「開啟自動更新」那一件已經說過停在哪一天，就不用再說一次
+  const told = !!m.stuck && m.canAuto.length > 0 && !g.prefs.hide.includes('auto');
+  if (m.manual.length && !told && age !== null && age >= (small ? 30 : 14)) {
     const kinds = [...new Set(m.manual.map((x) => x.category))].slice(0, 3).join('、');
     out.push({
       key: 'stale',
       level: 'info',
-      title: `${m.autos.length ? `${kinds}的餘額` : '市值'}是 ${ago(m.checkedAt as number, now)}確認的`,
-      detail: small ? '沒有變的話，打開按一下就好' : undefined,
+      title: m.stuck ? stuckText(m.stuck) : `${kinds}的餘額是 ${ago(m.checkedAt, now)}確認的`,
+      detail: m.stuck ? '之後的漲跌都沒算進去' : small ? '沒有變的話，打開按一下就好' : undefined,
       action: 'update',
-      cta: '確認',
+      cta: m.stuck ? '更新' : '確認',
     });
   }
   const est = a.assets.filter((x) => x.liveEst && x.value > 0);
@@ -523,9 +566,9 @@ function upkeep(g: GrowthDoc, a: AllocDoc, m: Numbers, extra: Extra): Todo[] {
       id: est[0].id,
       title:
         est.length > 1
-          ? `${est.length} 檔的數量是推算的`
+          ? `${est.length} 檔的股數是推算的`
           : `${gap(est[0].name)}的${unitOf(est[0]) === '單位' ? '單位數' : '股數'}是推算的`,
-      detail: '照券商或基金公司的數字核對一次，市值才會準',
+      detail: '照券商或基金平台的數字核對一次，市值才會準',
       action: 'counts',
       cta: '去核對',
     });
@@ -538,16 +581,6 @@ function upkeep(g: GrowthDoc, a: AllocDoc, m: Numbers, extra: Extra): Todo[] {
       detail: '記了會算進「可以撐多久」，不影響配置占比',
       action: 'emergency',
       cta: '去記',
-    });
-  if (extra.askGain && m.hasHoldings)
-    out.push({
-      key: 'gain',
-      level: 'info',
-      skip: '不用',
-      title: '要改成紅漲綠跌嗎？',
-      detail: '現在是綠漲紅跌，之後在設定也能換',
-      action: 'gain',
-      cta: '改',
     });
   const full = g.trades.length;
   if (full > KEEP_TRADES * 0.95)

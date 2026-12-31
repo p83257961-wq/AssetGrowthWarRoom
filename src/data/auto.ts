@@ -6,9 +6,9 @@ import type { Clock } from './clock';
 import { backToNow, endOf, logTrade, rebase, rollMonth, saveRecord } from './edit';
 import { addMonths, dayOf, gap, monthEnd, monthOf, pad2 } from './format';
 import { withGone } from './fuse';
-import { dividendsIn, monthMoves, shift } from './money';
+import { dividendsIn, monthMoves, partsIn, shift } from './money';
 import { isAt } from './ops';
-import { causeOf, evenOut, healFlows, lostIn, missing } from './pair';
+import { causeOf, evenOut, healFlows, lostIn, missing, partOf } from './pair';
 import { add, isAuto, qtyOf, roundQty, roundValue } from './qty';
 import {
   applyQuotes,
@@ -190,6 +190,8 @@ interface Valued {
   rough: string[];
   /** 查不到那天的淨值，用別天的：「安聯台灣科技用 12/21 的淨值」 */
   near: string[];
+  /** 還沒有月底價的是哪幾檔（編號） */
+  loose: string[];
 }
 /** 月底那天的持倉市值。known＝已經定案的月底價 */
 export function closingAssets(
@@ -201,15 +203,19 @@ export function closingAssets(
 ): Valued {
   const rough: string[] = [];
   const near: string[] = [];
+  const loose: string[] = [];
   const assets = base.map((a) => {
     if (!isAuto(a) || !((a.liveQty as number) > 0)) return a;
     const p = known.get(a.id) ?? priceThen(a, got.get(a.id), day);
-    if (!p) rough.push(a.name);
+    if (!p) {
+      rough.push(a.name);
+      loose.push(a.id);
+    }
     if (p?.near && p.day) near.push(`${gap(a.name)}用 ${dayText(p.day)} 的淨值`);
     const px = p?.px ?? seen(a.id);
     return px ? { ...a, value: roundValue((a.liveQty as number) * px, a.currency) } : a;
   });
-  return { assets, rough, near };
+  return { assets, rough, near, loose };
 }
 
 const sums = (held: Asset[], fx: number) => {
@@ -226,7 +232,7 @@ type Extra = Pick<RecordRow, 'rough' | 'parts'> & { note?: string; /** 現在的
     兩邊都沒有：餘額還沒送到的就先不算，其他的（以前的版本記的、整批匯入過、太久以前的）看日期 */
 const inHeld = (f: Flow, held: Asset[], now: Asset[], day: string) => {
   const id = causeOf(f);
-  const has = (l: Asset[]) => l.some((x) => x.ops?.some((o) => isAt(o.id, id)));
+  const has = (l: Asset[]) => l.some((x) => x.ops?.some((o) => isAt(o.id, id) && partOf(o, f)));
   // 更正會連月底那份一起改，不看日期
   if (f.fix) return has(held);
   return f.date <= day && (has(held) || !(has(now) || missing(f, now)));
@@ -452,8 +458,8 @@ async function finish(
     addMonths(month, -1),
     dividendsIn(e.growth.get().trades, month)
   );
-  const parts = moves?.parts.map((p) => ({ id: p.key, name: p.name, twd: Math.round(p.twd) }));
-  e.alloc.set((x) => afterClose(x, c, v.assets, usd, rough.length > 0 && !c.rough), true);
+  const parts = partsIn(moves);
+  e.alloc.set((x) => afterClose(x, c, v, usd, rough.length > 0 && !c.rough), true);
 
   const g = e.growth.get();
   const near = v.near.join('、');
@@ -476,12 +482,18 @@ async function finish(
 }
 
 /** 結完之後：拿掉這一份（還有暫估的就留著，到齊再補正），更新那個月的快照，下個月的漲跌從這個月底算起 */
-function afterClose(s: AllocDoc, c: Closing, held: Asset[], usd: number, rough: boolean): Partial<AllocDoc> {
+function afterClose(
+  s: AllocDoc,
+  c: Closing,
+  { assets: held, loose }: Valued,
+  usd: number,
+  rough: boolean
+): Partial<AllocDoc> {
   const month = c.day.slice(0, 7);
   const { closings = [], ...rest } = s.refData;
   const left = closings.flatMap((x) => {
     if (x.day === c.day) return rough ? [{ ...x, rough: true }] : [];
-    return x.day > c.day && !x.rough ? [{ ...x, assets: baseOn(x.assets, held, month, usd) }] : [x];
+    return x.day > c.day && !x.rough ? [{ ...x, assets: baseOn(x.assets, held, month, usd, loose) }] : [x];
   });
   const key = addMonths(month, 1);
   const old = s.snapshots.find((y) => y.monthKey === key);
@@ -491,13 +503,14 @@ function afterClose(s: AllocDoc, c: Closing, held: Asset[], usd: number, rough: 
   const ref = { ...rest, usdToTwd: usd, valuesAt: endOf(c.day) };
   return {
     refData: left.length ? { ...rest, closings: left } : rest,
-    assets: baseOn(s.assets, held, month, usd),
+    assets: baseOn(s.assets, held, month, usd, loose),
     ...(old || skipped ? { snapshots: upsertSnapshot(s.snapshots, buildSnapshot(held, ref, at, old?.id, month)) } : {}),
   };
 }
 /** 用月底的市值當下一個月的起點，之後的買賣加進成本。月初先用抓到的價格墊著的，結完也照結的數字重算一次：
-    這個月每一檔的賺賠，加起來才會剛好是總資產的變化。更新的月份就不動 */
-const baseOn = (assets: Asset[], held: Asset[], month: string, usd: number): Asset[] =>
+    這個月每一檔的賺賠，加起來才會剛好是總資產的變化。更新的月份就不動。
+    loose＝還沒有月底價、先用最後看到的那幾檔：要寫明是暫估，不然下次就當成定案，永遠不會補正 */
+const baseOn = (assets: Asset[], held: Asset[], month: string, usd: number, loose: string[]): Asset[] =>
   assets.map((a) => {
     const x = held.find((y) => y.id === a.id);
     const had = a.liveBase?.month === month ? a.liveBase : undefined;
@@ -512,5 +525,16 @@ const baseOn = (assets: Asset[], held: Asset[], month: string, usd: number): Ass
     const each = x.value / qty;
     // 市值四捨五入過，除回來的價格會差一點點
     const px = had && Math.abs(had.px / each - 1) < 1e-3 ? had.px : each;
-    return { ...a, liveBase: { ...had, month, px, qty, cost: x.value + more.cost, twd: x.value * rate + more.twd } };
+    return {
+      ...a,
+      liveBase: {
+        ...had,
+        ...(loose.includes(a.id) ? { est: true } : {}),
+        month,
+        px,
+        qty,
+        cost: x.value + more.cost,
+        twd: x.value * rate + more.twd,
+      },
+    };
   });
