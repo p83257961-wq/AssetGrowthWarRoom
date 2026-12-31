@@ -56,6 +56,9 @@ export function openBook(b: Book) {
 }
 
 const S = BOOK === 'wife' ? '_wife' : '';
+/** 另一本帳，和它在這台裝置上的同步紀錄 */
+export const OTHER_BOOK: Book = BOOK === 'wife' ? 'me' : 'wife';
+export const OTHER_META = ['growth', 'alloc'].map((k) => `agwr_v2_sync_${k}${BOOK === 'wife' ? '' : '_wife'}`);
 /* 本機鍵與雲端路徑沿用舊版，升級後資料直接接上 */
 export const KEYS = {
   records: `bestea_asset_growth_cash_other_compact_v1${S}`,
@@ -66,13 +69,17 @@ export const KEYS = {
   inflation: `agwr_inflation${S}`,
   lastBackup: `agwr_last_backup${S}`,
   quoteAt: `agwr_v2_quote${S}`,
-  closing: `agwr_v2_closing${S}`,
+  odd: `agwr_v2_odd${S}`,
+  bench: `agwr_v2_bench${S}`,
   snooze: `agwr_v2_snooze${S}`,
+  seen: `agwr_v2_seen${S}`,
   history: `agwr_v2_history${S}`,
+  monthly: `agwr_v2_monthly${S}`,
   growthMeta: `agwr_v2_sync_growth${S}`,
   allocMeta: `agwr_v2_sync_alloc${S}`,
   growthV2: `agwr_v2_growth${S}`,
   assume: `agwr_v2_assume${S}`,
+  assumeWas: `agwr_v2_assume_was${S}`,
 };
 export const PATHS = {
   growth: ['warrooms', `asset-growth-war-room-v1${BOOK === 'wife' ? '-wife' : ''}`] as [string, string],
