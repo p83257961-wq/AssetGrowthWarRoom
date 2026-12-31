@@ -3,6 +3,7 @@ import type { Asset } from '../../data/types';
 import type { OddPrice } from '../../data/quotes';
 import { priceText, sharesText } from '../../data/quotes';
 import type { Fund } from '../../data/source';
+import { acctName } from '../../data/close';
 import { wan } from '../../data/format';
 import { AmountField, Check, Field, Seg, cx, glide } from '../../ui/kit';
 import { useMask } from '../../ui/prefs';
@@ -192,7 +193,7 @@ export function DcaFields({
                 <option value="">沒記在這裡的帳戶（例如薪轉）</option>
                 {accountsOf(assets).map((x) => (
                   <option key={x.id} value={x.id}>
-                    {x.name}
+                    {acctName(x)}
                   </option>
                 ))}
               </select>
